@@ -20,18 +20,19 @@ async function boot() {
   try {
     const stage = new Stage({ canvas });
     const storageReady = initStorage();
-    const rig = await CatRig.build(stage.lowPower ? 10 : 16, (p) => {
+    const rig = await CatRig.build(stage.lowPower ? 12 : 18, (p) => {
       bar.style.width = Math.round(p * 100) + '%';
     });
     const app = new App(stage, rig);
     app.loadPreset(PRESETS[0]);
     const studio = new StudioUI(app, root);
-    new Overlays(app, studio, root);
+    const overlays = new Overlays(app, studio, root);
     app.start();
     await storageReady;
     bar.style.width = '100%';
     loading.style.opacity = '0';
     setTimeout(() => loading.remove(), 500);
+    if (!new URLSearchParams(location.search).has('studio')) overlays.title();
     (window as any).__app = app;
     (window as any).__ready = true;
   } catch (err) {

@@ -65,13 +65,13 @@ export const NUM_PARAMS: NumParam[] = [
   { key: 'whiskerLength', label: 'Whisker length', group: 'face', min: 0.4, max: 1.6, def: 1, ends: ['Short', 'Long'] },
   { key: 'whiskerDroop', label: 'Whisker curve', group: 'face', min: -1, max: 1, def: 0.2, ends: ['Perky', 'Droopy'] },
   // fur
-  { key: 'furLength', label: 'Fur length', group: 'fur', min: 0, max: 1, def: 0.3, ends: ['Sleek', 'Long'] },
-  { key: 'furDensity', label: 'Density', group: 'fur', min: 0, max: 1, def: 0.55, ends: ['Coarse', 'Fine'] },
+  { key: 'furLength', label: 'Fur length', group: 'fur', min: 0, max: 1, def: 0.38, ends: ['Sleek', 'Long'] },
+  { key: 'furDensity', label: 'Density', group: 'fur', min: 0, max: 1, def: 0.7, ends: ['Coarse', 'Fine'] },
   { key: 'furSoft', label: 'Softness', group: 'fur', min: 0, max: 1, def: 0.55, ends: ['Wiry', 'Silky'] },
   { key: 'furClump', label: 'Clumping', group: 'fur', min: 0, max: 1, def: 0.35, ends: ['Even', 'Tufty'] },
   { key: 'furTip', label: 'Tip highlight', group: 'fur', min: 0, max: 1, def: 0.35, ends: ['None', 'Frosted'] },
   { key: 'furGravity', label: 'Droop', group: 'fur', min: 0, max: 1, def: 0.25, ends: ['Fluffed', 'Heavy'] },
-  { key: 'outline', label: 'Ink outline', group: 'fur', min: 0, max: 1, def: 0.5, ends: ['Off', 'Bold'] },
+  { key: 'outline', label: 'Ink outline', group: 'fur', min: 0, max: 1, def: 0.3, ends: ['Off', 'Bold'] },
   // coat pattern
   { key: 'patternType', label: 'Tabby style', group: 'coat', min: 0, max: 3, def: 0, step: 1 },
   { key: 'patternScale', label: 'Stripe scale', group: 'coat', min: 0.5, max: 1.8, def: 1, ends: ['Fine', 'Bold'] },

@@ -68,6 +68,11 @@ export class Overlays {
     this.layer = root;
     studio.onMenu = () => this.menu();
     studio.onSave = () => this.saveSheet();
+    studio.onPlay = () => this.player();
+    app.onModeChange.push((m) => {
+      if (m === 'studio') { this.studio.el.hidden = false; this.studio.setTab(this.studio.tab); this.studio.refreshValues(); }
+      else this.studio.el.hidden = true;
+    });
   }
 
   private close() {
@@ -101,7 +106,7 @@ export class Overlays {
       h('div', { class: 'brand' }, h('div', { class: 'logo' }, icon('cat')), h('div', null, h('b', null, 'LangCat'), h('span', null, 'ねこのまち · learn Japanese as a cat'))),
       nav('cat', 'Cat studio', 'Sculpt, paint and groom', () => {}),
       nav('grid', 'My cats', 'Saved designs and starters', () => this.gallery()),
-      nav('play', 'Player preview', 'See the “choose your cat” screen', () => this.player()),
+      nav('town', 'Play in town', 'Choose a cat and explore ひだまり ちょう', () => this.player()),
       h('div', { class: 'sec', style: { marginTop: '8px' } },
         h('div', { class: 'sec-h' }, h('h3', null, 'Fur quality'), h('small', { class: 'muted tiny' }, 'lower = smoother on older phones')),
         quality,
@@ -110,9 +115,10 @@ export class Overlays {
       h('div', { class: 'roadmap' },
         h('h4', null, 'Build plan'),
         step('done', '1', 'Cat studio', 'Shape, paint, fur, eyes, poses, save'),
-        step('now', '2', 'Town · まち', 'Café street, station, shrine, park'),
-        step('', '3', 'NPCs & dialogue', 'Ordering coffee, asking directions, in Japanese'),
-        step('', '4', 'Objects', 'Knock things over, hear their names'),
+        step('done', '2', 'Town · まち', 'Café, konbini and park to explore'),
+        step('done', '3', 'People & dialogue', 'Ordering, shopping, directions, in Japanese'),
+        step('done', '4', 'Objects', 'Knock things over, hear their names'),
+        step('now', '5', 'Next', 'More places, lessons, other towns & languages'),
       ),
     );
     this.layer.append(d);
@@ -303,10 +309,12 @@ export class Overlays {
     app.turntable = false;
     app.setPose('happy');
 
-    const saved = (await storage.list()).filter((d) => d.inLineup);
-    if (!saved.length) await thumbsForPresets(app);
+    const saved = (await storage.list()).filter((d) => d.inLineup).sort((a, b) => b.updatedAt - a.updatedAt);
+    await thumbsForPresets(app);
     type Option = { kind: 'saved'; d: DesignMeta } | { kind: 'preset'; p: Preset };
-    const options: Option[] = saved.length ? saved.map((d) => ({ kind: 'saved', d })) : PRESETS.map((p) => ({ kind: 'preset', p }));
+    // your own cats first, then the starter cats
+    const options: Option[] = [...saved.map((d) => ({ kind: 'saved' as const, d })), ...PRESETS.map((p) => ({ kind: 'preset' as const, p }))];
+    const startAt = Math.max(0, options.findIndex((o) => o.kind === 'saved' && o.d.id === app.design.id));
 
     const ui = h('div', { class: 'player' });
     const speakBtn = h('button', { class: 'say', 'aria-label': 'Hear it in Japanese' }, icon('speaker'));
@@ -322,9 +330,10 @@ export class Overlays {
     const nameLine = h('div', { style: { textAlign: 'center', fontWeight: '800', fontSize: '22px', color: '#2f2420', textShadow: '0 1px 0 #fff' } });
     const choose = async (i: number) => {
       const o = options[i];
-      for (const b of carousel.children) b.setAttribute('aria-pressed', 'false');
-      carousel.children[i]?.setAttribute('aria-pressed', 'true');
-      (carousel.children[i] as HTMLElement)?.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' });
+      const cards = carousel.querySelectorAll('.pcard:not(.make)');
+      cards.forEach((b) => b.setAttribute('aria-pressed', 'false'));
+      cards[i]?.setAttribute('aria-pressed', 'true');
+      (cards[i] as HTMLElement)?.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' });
       if (o.kind === 'saved') await app.loadDesign(o.d.id);
       else app.loadPreset(o.p);
       app.setPose('happy');
@@ -347,16 +356,15 @@ export class Overlays {
       app.setPose(prevPose);
       this.studio.refreshValues();
     };
-    const pick = h('button', { class: 'pill primary', onclick: () => {
+    const pick = h('button', { class: 'pill primary', onclick: async () => {
       meowSound();
-      const nm = nameLine.textContent?.split(' · ')[0] ?? '';
-      this.studio.say(`わたし は ${nm}！`, `Watashi wa ${nm}!`, "I'm " + (nameLine.textContent?.split(' · ').pop() ?? '') + '!', 2600);
-      this.studio.el.hidden = false;
-      this.studio.el.querySelectorAll('.topbar, .dock, .hint, .rail').forEach((e) => ((e as HTMLElement).style.visibility = 'hidden'));
-      setTimeout(() => this.studio.el.querySelectorAll('.topbar, .dock, .hint, .rail').forEach((e) => ((e as HTMLElement).style.visibility = '')), 2700);
-      setTimeout(() => (this.studio.el.hidden = app.mode === 'player'), 2700);
-      toast(this.layer, 'Next stop: the town · まち (coming soon)', 2800);
+      ui.remove();
+      app.turntable = prevTurn;
+      app.mode = 'studio';
+      await this.playTown();
     } }, 'この こ に する！ This one');
+    const make = h('button', { class: 'pcard make', onclick: () => { exit(); } }, h('div', { class: 'plus' }, icon('plus')), h('b', null, 'つくる'), h('span', null, 'Make your own'));
+    carousel.prepend(make);
     ui.append(
       h('div', { class: 'top' }, h('button', { class: 'icon-btn glass', 'aria-label': 'Back to studio', onclick: exit }, icon('close')), q),
       h('div', { class: 'spacer' }),
@@ -365,7 +373,49 @@ export class Overlays {
     this.layer.append(ui);
     const THREE = await import('three');
     app.stage.focus(new THREE.Vector3(0, 0.45, -0.05), app.stage.fitDistance(0.66), new THREE.Vector3(0.45, 0.2, 0.87).normalize());
-    choose(0);
+    choose(startAt);
+  }
+
+  /** Drop the current cat into the town (with a short loading card the first time). */
+  async playTown() {
+    const app = this.app;
+    this.studio.el.hidden = true;
+    const card = h('div', { class: 'loading', style: { opacity: '1' } },
+      h('h1', null, 'まちへ いこう'),
+      h('div', { class: 'sub' }, `${'ひだまり ちょう'} · heading into town`),
+      h('div', { class: 'bar' }, h('i', { style: { width: '10%' } })),
+    );
+    this.layer.append(card);
+    const bar = card.querySelector('.bar i') as HTMLElement;
+    try {
+      await app.enterTown((p) => (bar.style.width = Math.round(10 + p * 90) + '%'));
+    } catch (err) {
+      console.error(err);
+      card.remove();
+      this.studio.el.hidden = false;
+      toast(this.layer, 'Sorry, the town could not load on this device.');
+      return;
+    }
+    card.style.opacity = '0';
+    setTimeout(() => card.remove(), 500);
+    const town = app.town!;
+    town.ui.onExit = () => app.exitTown();
+    town.ui.onChooseCat = () => { app.exitTown(); this.player(); };
+  }
+
+  /** Title screen shown after loading. */
+  title() {
+    const t = h('div', { class: 'title' },
+      h('div', { class: 'title-card' },
+        h('h1', null, 'LangCat'),
+        h('p', { class: 'tag' }, h('span', { class: 'ja' }, 'ねこに なって、にほんごを きこう'), h('span', null, 'Be a cat in a little Japanese town. Learn by listening.')),
+        h('button', { class: 'pill primary big', onclick: () => { t.remove(); this.player(); } }, icon('play'), 'あそぶ · Play'),
+        h('button', { class: 'pill soft big', onclick: () => { t.remove(); this.studio.el.hidden = false; this.studio.setTab('shape'); } }, icon('paint'), 'ねこを つくる · Make your cat'),
+        h('div', { class: 'town-chip' }, h('b', null, 'ひだまり ちょう'), h('span', null, 'Japanese · more towns and languages later')),
+      ),
+    );
+    this.studio.el.hidden = true;
+    this.layer.append(t);
   }
 }
 

@@ -36,8 +36,8 @@ export function toonRamp() {
   const data = new Uint8Array(n * 4);
   for (let i = 0; i < n; i++) {
     const x = i / (n - 1);
-    const s = smooth(0.42, 0.56, x);
-    const v = 0.5 + 0.5 * s + 0.06 * smooth(0.85, 1.0, x);
+    const s = smooth(0.3, 0.66, x);
+    const v = 0.46 + 0.54 * s + 0.05 * smooth(0.8, 1.0, x);
     const c = Math.min(255, Math.round(v * 235));
     data.set([c, c, c, 255], i * 4);
   }
@@ -121,7 +121,7 @@ attribute float aRegion; attribute float aBreath; attribute vec2 aStripe;
 uniform float uShell; uniform float uFurLength; uniform float uGravity; uniform float uBreath;
 uniform float uSelRegion;
 varying vec3 vRest; varying float vPattern; varying vec2 vStripe; varying float vSel; varying float vFurLen; varying float vShellH;
-varying vec3 vViewN; varying vec3 vObjPos;`,
+varying vec3 vViewN; varying vec3 vObjPos; varying vec3 vCombV;`,
       )
       .replace(
         '#include <skinning_vertex>',
@@ -138,7 +138,8 @@ varying vec3 vViewN; varying vec3 vObjPos;`,
   #endif
   float h = uShell;
   transformed += lcN * lcLen * h + lcComb * lcLen * h * h * 0.9 + vec3(0.0, -1.0, 0.0) * lcLen * h * h * uGravity;
-  ` : ''}
+  vCombV = normalize((modelViewMatrix * vec4(lcComb + lcN * 0.35 + vec3(0.0, -0.2, 0.0), 0.0)).xyz);
+  ` : 'vCombV = vec3(0.0, 1.0, 0.0);'}
   transformed += lcN * uBreath * aBreath;
   vRest = aRest; vPattern = aPattern; vStripe = aStripe;
   vSel = (uSelRegion >= 0.0 && abs(aRegion - uSelRegion) < 0.5) ? 1.0 : 0.0;
@@ -159,7 +160,7 @@ uniform float uShell; uniform float uDensity; uniform float uClump; uniform floa
 uniform float uRim; uniform vec3 uRimColor; uniform float uSelGlow; uniform float uTime;
 uniform vec3 uBrushPos; uniform float uBrushRadius; uniform vec3 uBrushColor;
 varying vec3 vRest; varying float vPattern; varying vec2 vStripe; varying float vSel; varying float vFurLen; varying float vShellH;
-varying vec3 vViewN; varying vec3 vObjPos;
+varying vec3 vViewN; varying vec3 vObjPos; varying vec3 vCombV;
 ${NOISE_GLSL}
 ${PATTERN_GLSL}`,
       )
@@ -180,11 +181,13 @@ ${PATTERN_GLSL}`,
   float lcA = clamp((strand - h) * (2.2 + 5.0*(1.0-uSoft)) + 0.1, 0.0, 1.0) * (1.0 - h*0.35);
   if (lcA < 0.01) discard;
   diffuseColor.a = lcA;
-  // fake AO toward the roots, lighter tips
-  diffuseColor.rgb *= mix(0.86, 1.0, h);
+  // per-strand colour variation, depth toward the roots, lighter tips
+  float lcSv = lc_hash(floor(vRest * lcD * 0.5));
+  diffuseColor.rgb *= 0.93 + 0.14 * lcSv;
+  diffuseColor.rgb *= mix(0.8, 1.0, smoothstep(0.0, 0.7, h));
   diffuseColor.rgb = mix(diffuseColor.rgb, min(diffuseColor.rgb*1.45 + 0.06, vec3(1.0)), h*h*uTip);
   ` : /* glsl */ `
-  diffuseColor.rgb *= 0.93;
+  diffuseColor.rgb *= 0.86;
   `}
 }`,
       )
@@ -194,6 +197,17 @@ ${PATTERN_GLSL}`,
   vec3 lcV = normalize(vViewPosition);
   float lcRim = pow(1.0 - clamp(dot(normalize(vViewN), lcV), 0.0, 1.0), 2.6);
   outgoingLight += uRimColor * lcRim * uRim * (0.4 + 0.6*diffuseColor.rgb);
+  ${isShell ? /* glsl */ `
+  #if NUM_DIR_LIGHTS > 0
+  {
+    vec3 lcL = directionalLights[0].direction;
+    vec3 lcH = normalize(lcL + lcV);
+    float lcTH = dot(normalize(vCombV), lcH);
+    float lcSheen = pow(sqrt(max(0.0, 1.0 - lcTH * lcTH)), 48.0);
+    outgoingLight += directionalLights[0].color * lcSheen * 0.07 * vShellH * (0.5 + diffuseColor.rgb);
+  }
+  #endif
+  ` : ''}
   float lcSel = vSel * uSelGlow;
   outgoingLight = mix(outgoingLight, outgoingLight*0.75 + vec3(1.0,0.62,0.35)*0.45, lcSel*0.55);
   if (uBrushRadius > 0.0) {

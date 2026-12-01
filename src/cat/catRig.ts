@@ -606,7 +606,7 @@ export class CatRig {
     const p = this.params, u = this.shared;
     const fl = num(p, 'furLength');
     u.uFurLength.value = 0.004 + fl * fl * 0.07 + fl * 0.012;
-    u.uDensity.value = 170 + num(p, 'furDensity') * 280;
+    u.uDensity.value = 190 + num(p, 'furDensity') * 330;
     u.uSoft.value = num(p, 'furSoft');
     u.uClump.value = num(p, 'furClump');
     u.uTip.value = num(p, 'furTip');

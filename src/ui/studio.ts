@@ -96,6 +96,7 @@ export class StudioUI {
   private focusRegion: string | null = null;
   onMenu?: () => void;
   onSave?: () => void;
+  onPlay?: () => void;
 
   constructor(private app: App, root: HTMLElement) {
     this.el = h('div', { class: 'studio' });
@@ -126,6 +127,7 @@ export class StudioUI {
       h('button', { class: 'icon-btn glass', 'aria-label': 'Menu', onclick: () => this.onMenu?.() }, icon('menu')),
       h('div', { class: 'grow' }, this.nameChip),
       h('div', { class: 'cluster glass' }, this.undoBtn, this.redoBtn),
+      h('button', { class: 'pill sky playbtn', onclick: () => this.onPlay?.(), 'aria-label': 'Play in town' }, icon('play'), h('span', { class: 'savelbl' }, 'Play')),
       h('button', { class: 'pill primary', onclick: () => this.onSave?.() }, icon('save'), h('span', { class: 'savelbl' }, 'Save')),
     );
     this.hint = h('div', { class: 'hint glass' });

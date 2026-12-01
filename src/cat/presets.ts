@@ -23,7 +23,7 @@ export const PRESETS: Preset[] = [
     params: P({
       age: 0.55, earSize: 1.1, earPoint: 1.05, headSize: 1.04, cheeks: 0.2, eyeSize: 1.08,
       irisL: '#c9b02a', irisR: '#c9b02a', patternColor: '#4a3c33', patternType: 0, patternScale: 1.05,
-      furLength: 0.32, furTip: 0.3, noseColor: '#e6a3a3', belly: 0.1,
+      furLength: 0.42, furTip: 0.3, noseColor: '#e6a3a3', belly: 0.1,
     }),
     coat: { kind: 'bicolor', base: '#9c8b7c', white: '#f6f2ea', tabby: 1, seed: 4 },
   },
@@ -35,7 +35,7 @@ export const PRESETS: Preset[] = [
     params: P({
       age: 0.8, earSize: 1.12, earPoint: 1.12, frontLegLength: 0.3, backLegLength: 0.3, belly: -0.3,
       irisL: '#57c23a', irisR: '#57c23a', pupilSlit: 0.35, pupilSize: 0.6, eyeSize: 1.12, eyeShine: 1.2,
-      furLength: 0.12, furTip: 0.15, noseColor: '#3a2e33', padColor: '#4a3a3e', outline: 0.65,
+      furLength: 0.2, furTip: 0.15, noseColor: '#3a2e33', padColor: '#4a3a3e', outline: 0.65,
       whiskerColor: '#f2eee8', patternContrast: 0,
     }),
     coat: { kind: 'solid', base: '#1e1b1f', tabby: 0 },
@@ -48,7 +48,7 @@ export const PRESETS: Preset[] = [
     params: P({
       age: 0.9, belly: 1.1, cheeks: 0.8, headSize: 1.02, haunches: 0.5, legThick: 1.12, tailThick: 1.2,
       irisL: '#d98a1f', irisR: '#d98a1f', patternColor: '#9a4b1c', patternType: 0, patternScale: 1.15, patternContrast: 0.9,
-      furLength: 0.38, furTip: 0.45, noseColor: '#d97a72',
+      furLength: 0.46, furTip: 0.45, noseColor: '#d97a72',
     }),
     coat: { kind: 'tuxedo', base: '#e0974a', white: '#fbf1e1', tabby: 1, seed: 8 },
   },

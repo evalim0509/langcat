@@ -3,11 +3,11 @@ import { BONES, TAIL_SEGMENTS } from './anatomy';
 import type { CatRig } from './catRig';
 import { num } from './params';
 
-export type PoseName = 'edit' | 'idle' | 'walk' | 'sit' | 'loaf' | 'stretch' | 'happy';
-export type ActionName = 'meow' | 'twitch' | 'purr' | 'shake';
+export type PoseName = 'edit' | 'idle' | 'walk' | 'sit' | 'loaf' | 'stretch' | 'happy' | 'run' | 'air' | 'roll';
+export type ActionName = 'meow' | 'twitch' | 'purr' | 'shake' | 'swat';
 
 type Euler3 = [number, number, number];
-type Pose = { rot: Record<string, Euler3>; lift: number; drop?: number };
+type Pose = { rot: Record<string, Euler3>; lift: number; pivot?: number };
 
 const nb = BONES.length;
 
@@ -28,6 +28,13 @@ export class Animator {
   private action: { name: ActionName; t: number; dur: number } | null = null;
   private headLook = new THREE.Vector2();
   private walkPhase = 0;
+  /** set by a controller: gait cycles per second (null = automatic) */
+  phaseRate: number | null = null;
+  /** vertical velocity for the in-air pose */
+  vy = 0;
+  /** turning rate (rad/s) for a little spine bend */
+  turnRate = 0;
+  private pivot = 0;
   private e = new THREE.Euler();
   private q = new THREE.Quaternion();
   private tmpV = new THREE.Vector3();
@@ -46,7 +53,7 @@ export class Animator {
   }
 
   play(a: ActionName) {
-    const dur = a === 'meow' ? 1.25 : a === 'twitch' ? 0.5 : a === 'shake' ? 0.9 : 2.2;
+    const dur = a === 'meow' ? 1.25 : a === 'twitch' ? 0.5 : a === 'shake' ? 0.9 : a === 'swat' ? 0.5 : 2.2;
     this.action = { name: a, t: 0, dur };
     if (a === 'meow') this.onMeow?.();
   }
@@ -155,6 +162,65 @@ export class Animator {
         lift = -0.3;
         break;
       }
+      case 'run': {
+        // bounding gallop: back legs together, front legs together, spine flexing
+        const w = this.walkPhase * Math.PI * 2;
+        const sb = Math.sin(w), sf = Math.sin(w + Math.PI * 0.85);
+        for (const s of ['L', 'R']) {
+          const o = s === 'L' ? 0.12 : 0;
+          set('backThigh' + s, Math.sin(w + o) * 0.95 - 0.1);
+          set('backShin' + s, -Math.max(0, -Math.cos(w + o)) * 0.7);
+          set('backFoot' + s, Math.max(0, Math.cos(w + o)) * 0.9);
+          set('frontUpper' + s, Math.sin(w + Math.PI * 0.85 + o) * 1.0);
+          set('frontLower' + s, Math.max(0, Math.cos(w + Math.PI * 0.85 + o)) * 1.1);
+          set('frontPaw' + s, Math.max(0, Math.cos(w + Math.PI * 0.85 + o)) * 0.8);
+        }
+        set('pelvis', sb * 0.16);
+        set('spine', -sb * 0.1);
+        set('chest', sf * 0.12);
+        set('neck', -sf * 0.08);
+        set('head', 0.15 - sb * 0.1);
+        lift = 0.03 + Math.max(0, Math.sin(w + Math.PI * 0.4)) * 0.06;
+        for (let i = 0; i < TAIL_SEGMENTS; i++) set('tail' + i, i === 0 ? 0.45 + sb * 0.1 : 0.04 + Math.sin(w - i * 0.6) * 0.06, Math.sin(w * 0.5 - i * 0.5) * 0.05);
+        set('earL', 0.35, 0, -0.15);
+        set('earR', 0.35, 0, 0.15);
+        break;
+      }
+      case 'air': {
+        const up = Math.max(-1, Math.min(1, this.vy / 3));
+        const rise = Math.max(0, up), fall = Math.max(0, -up);
+        for (const s of ['L', 'R']) {
+          set('frontUpper' + s, -0.55 * rise - 0.95 * fall);
+          set('frontLower' + s, 0.9 * rise - 0.05 * fall);
+          set('frontPaw' + s, 0.5 * rise + 0.25 * fall);
+          set('backThigh' + s, 0.75 * rise - 0.35 * fall);
+          set('backShin' + s, -0.25 * rise + 0.5 * fall);
+          set('backFoot' + s, 0.35 * rise - 0.2 * fall);
+        }
+        set('pelvis', -0.12 * rise + 0.12 * fall);
+        set('head', 0.15 * rise + 0.3 * fall);
+        for (let i = 0; i < TAIL_SEGMENTS; i++) set('tail' + i, i === 0 ? 0.7 : 0.05 * (1 - fall), 0);
+        break;
+      }
+      case 'roll': {
+        // on its back, wiggling side to side with paws in the air
+        const wig = Math.sin(t * 2.6);
+        set('root', 0, 0, 2.2 + wig * 0.55);
+        for (const s of ['L', 'R']) {
+          const k = Math.sin(t * 5 + (s === 'L' ? 0 : 1.6));
+          set('frontUpper' + s, -1.1 + k * 0.2);
+          set('frontLower' + s, 1.4 + k * 0.25);
+          set('frontPaw' + s, 0.9);
+          set('backThigh' + s, -0.9 - k * 0.15);
+          set('backShin' + s, 1.1);
+          set('backFoot' + s, -0.3);
+        }
+        set('spine', 0, 0, wig * 0.15);
+        set('head', -0.2, 0.3 * wig, 0.25);
+        for (let i = 0; i < TAIL_SEGMENTS; i++) set('tail' + i, 0.1, Math.sin(t * 3 - i * 0.5) * 0.25, 0);
+        lift = -0.34;
+        return { rot, lift, pivot: 0.48 };
+      }
       case 'stretch': {
         // play bow: chest down, rear up, front legs reaching forward
         set('pelvis', 0.28);
@@ -184,7 +250,7 @@ export class Animator {
     const energy = num(p, 'energy');
     this.time += dt;
     const t = this.time;
-    if (this.pose === 'walk') this.walkPhase = (this.walkPhase + dt * (0.75 + energy * 0.6)) % 1;
+    if (this.pose === 'walk' || this.pose === 'run') this.walkPhase = (this.walkPhase + dt * (this.phaseRate ?? 0.75 + energy * 0.6)) % 1;
 
     const pose = this.basePose(t);
 
@@ -234,6 +300,12 @@ export class Animator {
     add('head', this.headLook.y * 0.7, this.headLook.x * 0.6, -this.headLook.x * 0.12);
     rig.parts.look.set(this.headLook.x * 0.1, -this.headLook.y * 0.1);
 
+    if (this.turnRate && (this.pose === 'walk' || this.pose === 'run')) {
+      const tb = THREE.MathUtils.clamp(this.turnRate * 0.12, -0.35, 0.35);
+      add('chest', 0, tb, 0);
+      add('neck', 0, tb * 0.8, 0);
+      add('pelvis', 0, -tb * 0.4, 0);
+    }
     // actions
     let mouth = 0, squint = 0;
     if (this.action) {
@@ -250,6 +322,18 @@ export class Animator {
       } else if (a.name === 'purr') {
         squint = k;
         add('head', 0.1 * k, 0, Math.sin(a.t * 3) * 0.12 * k);
+      } else if (a.name === 'swat') {
+        // raise the right paw, then strike forward
+        const u = a.t / a.dur;
+        const raise = Math.sin(Math.min(1, u / 0.4) * Math.PI * 0.5) * (u < 0.4 ? 1 : Math.max(0, 1 - (u - 0.4) / 0.6));
+        const strike = u > 0.35 ? Math.sin(Math.min(1, (u - 0.35) / 0.4) * Math.PI) : 0;
+        add('frontUpperR', -1.7 * raise - 0.6 * strike, 0, 0.25 * raise);
+        add('frontLowerR', 0.9 * raise - 0.6 * strike);
+        add('frontPawR', 0.4 * raise);
+        add('chest', -0.12 * raise + 0.15 * strike);
+        add('head', 0.15 * strike);
+        add('earL', 0.2, 0, -0.1);
+        add('earR', 0.2, 0, 0.1);
       } else if (a.name === 'shake') {
         add('head', 0, Math.sin(a.t * 38) * 0.35 * k, Math.sin(a.t * 38) * 0.15 * k);
         add('earL', 0, 0, Math.sin(a.t * 38 + 1) * 0.4 * k);
@@ -292,8 +376,13 @@ export class Animator {
       rig.bones[i].quaternion.copy(this.cur[i]);
     }
     this.lift += (pose.lift - this.lift) * blend;
+    this.pivot += ((pose.pivot ?? this.pivot) - this.pivot) * blend;
+    if (!pose.pivot && Math.abs(this.cur[0].w) > 0.9999) this.pivot = 0;
     const rootBone = rig.boneByName['root'];
-    rootBone.position.set(0, this.lift, 0);
+    // rotate around a point inside the body (for rolling over)
+    const P = this.tmpV.set(0, this.pivot, 0);
+    const rp = P.clone().applyQuaternion(rootBone.quaternion);
+    rootBone.position.set(0, this.lift, 0).add(P).sub(rp);
   }
 
   /** true while the cat still moves toward the edit pose */

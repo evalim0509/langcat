@@ -8,6 +8,7 @@ import { Stage } from '../scene/stage';
 import { History } from './history';
 import { CatDesign, decodeLayers, encodeLayers, newId, storage } from './storage';
 import { ToolController } from './tools';
+import type { Town } from '../town/town';
 
 export interface DesignState {
   id: string | null; // null = unsaved
@@ -19,7 +20,7 @@ export interface DesignState {
   createdAt: number;
 }
 
-export type Mode = 'studio' | 'player';
+export type Mode = 'studio' | 'player' | 'town';
 export interface RegionInfo { label: string; ja: string; values: { key: string; label: string; t: number }[]; x: number; y: number }
 
 /** Glue between the 3D cat, the tools and the UI. */
@@ -77,7 +78,7 @@ export class App {
     };
     el.addEventListener('pointermove', track);
     el.addEventListener('pointerdown', track);
-    addEventListener('resize', () => stage.resize());
+    addEventListener('resize', () => { stage.resize(); this.town?.onResize(); });
     stage.resize();
   }
 
@@ -92,6 +93,12 @@ export class App {
         this.fps = Math.round(this.fpsN / this.fpsAcc);
         this.fpsAcc = 0;
         this.fpsN = 0;
+      }
+      if (this.mode === 'town' && this.town?.active) {
+        this.town.update(dt);
+        this.town.render(this.stage.renderer);
+        requestAnimationFrame(loop);
+        return;
       }
       this.pointerActive -= dt;
       this.anim.lookTarget = this.followPointer && this.pointerActive > 0 ? this.pointer : this.stage.camera.position;
@@ -110,6 +117,44 @@ export class App {
 
   markDirty() {
     this.dirty = true;
+  }
+
+  // ---- town -----------------------------------------------------------------------
+  town: Town | null = null;
+  onModeChange: ((m: Mode) => void)[] = [];
+  private townLoading: Promise<Town> | null = null;
+
+  /** Build the town once (lazy), then drop the current cat into it. */
+  async enterTown(onProgress?: (p: number) => void) {
+    if (!this.townLoading) {
+      this.townLoading = (async () => {
+        const { Town } = await import('../town/town');
+        const t = new Town(this.stage.renderer.domElement.parentElement!, this.stage.renderer.domElement);
+        await t.init(onProgress);
+        return t;
+      })();
+    }
+    const town = (this.town = await this.townLoading);
+    this.editable = false;
+    this.tools.hideRing();
+    this.rig.shared.uSelRegion.value = -1;
+    this.stage.controls.enabled = false;
+    this.mode = 'town';
+    this.rig.root.position.set(0, 0, 0);
+    town.enter(this.rig, this.anim);
+    this.onModeChange.forEach((f) => f('town'));
+  }
+
+  exitTown() {
+    if (!this.town) return;
+    this.town.leave();
+    this.stage.catHolder.add(this.rig.root);
+    this.rig.root.position.set(0, 0, 0);
+    this.rig.root.rotation.set(0, 0, 0);
+    this.stage.controls.enabled = true;
+    this.mode = 'studio';
+    this.anim.setPose('idle');
+    this.onModeChange.forEach((f) => f('studio'));
   }
 
   setPose(p: PoseName) {
