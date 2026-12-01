@@ -1,4 +1,3 @@
-import type RAPIER from '@dimforge/rapier3d-compat';
 import * as THREE from 'three';
 import type { Animator } from '../cat/animator';
 import type { CatRig } from '../cat/catRig';
@@ -8,7 +7,9 @@ import { meowSound } from '../ui/studio';
 import { TownInput } from './input';
 import { buildTown, TownLayout } from './layout';
 import { CatInfo, Director } from './npcs';
-import { loadRapier, Physics, PropBody } from './physics';
+import { loadRapier, Physics } from './physics';
+import type { CharacterLike, PhysicsLike, PropBody } from './physicsApi';
+import { LitePhysics } from './physicsLite';
 import { chime, clink, flap, swoosh } from './sfx';
 import { Speech } from './speech';
 import { TownUI } from './townUI';
@@ -21,7 +22,8 @@ const G = 13.5;
 export class Town {
   scene = new THREE.Scene();
   camera = new THREE.PerspectiveCamera(55, 1, 0.05, 160);
-  phys!: Physics;
+  phys!: PhysicsLike;
+  char!: CharacterLike;
   layout!: TownLayout;
   director!: Director;
   speech!: Speech;
@@ -32,9 +34,6 @@ export class Town {
   private sun = new THREE.DirectionalLight('#fff1d6', 2.25);
   private catHolder = new THREE.Group();
   private catScale = new THREE.Group();
-  private body!: RAPIER.RigidBody;
-  private collider!: RAPIER.Collider;
-  private kcc!: RAPIER.KinematicCharacterController;
   private radius = 0.11;
   private vel = new THREE.Vector3();
   private grounded = true;
@@ -64,29 +63,26 @@ export class Town {
   }
 
   async init(onProgress?: (p: number) => void) {
-    const R = await loadRapier();
+    let phys: PhysicsLike;
+    try {
+      if (new URLSearchParams(location.search).has('lite')) throw new Error('lite physics requested');
+      phys = new Physics(await loadRapier());
+    } catch (err) {
+      // WebAssembly unavailable (or blocked): use the built-in JavaScript physics
+      console.warn('LangCat: using lite physics', err);
+      phys = new LitePhysics();
+    }
+    this.phys = phys;
     onProgress?.(0.3);
-    this.phys = new Physics(R);
     try { await (document as any).fonts?.load?.('800 40px "M PLUS Rounded 1c"'); } catch { /* fallback font */ }
-    this.layout = buildTown(this.phys);
+    this.layout = buildTown(phys);
     this.scene.add(this.layout.group);
     onProgress?.(0.7);
     this.setupScene();
-    // the cat
     this.catHolder.add(this.catScale);
     this.scene.add(this.catHolder);
-    const bd = R.RigidBodyDesc.kinematicPositionBased().setTranslation(-7.6, 0.4, -4.0);
-    this.body = this.phys.world.createRigidBody(bd);
-    this.collider = this.phys.world.createCollider(R.ColliderDesc.ball(this.radius).setFriction(0), this.body);
-    this.kcc = this.phys.world.createCharacterController(0.01);
-    this.kcc.setUp({ x: 0, y: 1, z: 0 });
-    this.kcc.enableAutostep(0.16, 0.06, false);
-    this.kcc.enableSnapToGround(0.08);
-    this.kcc.setMaxSlopeClimbAngle((50 * Math.PI) / 180);
-    this.kcc.setMinSlopeSlideAngle((60 * Math.PI) / 180);
-    this.kcc.setApplyImpulsesToDynamicBodies(true);
-    this.kcc.setCharacterMass(4);
-    this.phys.world.step();
+    this.char = phys.createCharacter(this.radius, { x: -2.6, y: 0.4, z: 1.6 });
+    phys.update(1 / 60);
     onProgress?.(1);
   }
 
@@ -146,17 +142,14 @@ export class Town {
     this.catScale.scale.setScalar(TOWN_CAT_SCALE);
     // collider size follows the cat's size
     this.radius = 0.27 * TOWN_CAT_SCALE * this.kNow;
-    const R = this.phys.R;
-    this.phys.world.removeCollider(this.collider, false);
-    this.collider = this.phys.world.createCollider(R.ColliderDesc.ball(this.radius).setFriction(0), this.body);
+    this.char.setRadius(this.radius);
     // spawn in the street: café on the left, konbini on the right, park behind
-    this.body.setTranslation({ x: -2.6, y: this.radius + 0.03, z: 1.6 }, true);
-    this.body.setNextKinematicTranslation({ x: -2.6, y: this.radius + 0.03, z: 1.6 });
+    this.char.teleport({ x: -2.6, y: this.radius + 0.03, z: 1.6 });
     this.vel.set(0, 0, 0);
     this.yaw = Math.PI - 0.35;
     this.cam.yaw = -0.35;
-    this.cam.pitch = 0.16;
-    this.cam.dist = 1.8;
+    this.cam.pitch = 0.24;
+    this.cam.dist = 2.0;
     this.camPos.set(0, 0, 0);
     anim.setPose('idle');
     anim.lookWeight = 1;
@@ -300,14 +293,14 @@ export class Town {
 
   private stepCat(h: number, wish: THREE.Vector3, speed: number) {
     const v = this.vel;
-    const accel = this.grounded ? 16 : 4;
+    const accel = this.grounded ? 16 : 8;
     const tx = wish.x * speed, tz = wish.z * speed;
     v.x += (tx - v.x) * Math.min(1, accel * h);
     v.z += (tz - v.z) * Math.min(1, accel * h);
     if (this.grounded) this.coyote = 0.12;
     else this.coyote -= h;
     if (this.jumpBuf > 0 && this.coyote > 0 && this.rolling <= 0) {
-      v.y = Math.sqrt(2 * G * 1.18);
+      v.y = Math.sqrt(2 * G * 1.25);
       this.jumpBuf = 0;
       this.coyote = 0;
       this.grounded = false;
@@ -315,42 +308,31 @@ export class Town {
     v.y -= G * h;
     v.y = Math.max(v.y, -14);
     const want = { x: v.x * h, y: v.y * h, z: v.z * h };
-    this.kcc.computeColliderMovement(this.collider, want);
-    const m = this.kcc.computedMovement();
-    const t = this.body.translation();
-    this.body.setNextKinematicTranslation({ x: t.x + m.x, y: t.y + m.y, z: t.z + m.z });
+    const res = this.char.move(want);
+    const m = res.m;
     const wasGrounded = this.grounded;
-    this.grounded = this.kcc.computedGrounded();
+    this.grounded = res.grounded;
     if (this.grounded && v.y < 0) v.y = -0.6;
     if (v.y > 0 && m.y < want.y * 0.4) v.y = 0; // bumped the head
     // walls stop horizontal velocity
     if (Math.abs(m.x) < Math.abs(want.x) * 0.5) v.x *= 0.5;
     if (Math.abs(m.z) < Math.abs(want.z) * 0.5) v.z *= 0.5;
-    // touched props?
-    for (let i = 0; i < this.kcc.numComputedCollisions(); i++) {
-      const c = this.kcc.computedCollision(i);
-      const body = c?.collider?.parent();
-      if (body && body.isDynamic()) this.touch(this.propOf(body));
-    }
+    for (const p of res.touched) this.touch(p);
     if (!wasGrounded && this.grounded) this.landed();
   }
 
-  private propOf(body: RAPIER.RigidBody) {
-    return this.phys.props.find((p) => p.body.handle === body.handle) ?? null;
-  }
-
   private landed() {
-    const t = this.body.translation();
-    const g = this.phys.groundBelow(t.x, t.y, t.z, 0.6, false, this.collider);
+    const t = this.char.position();
+    const g = this.phys.groundBelow(t.x, t.y, t.z, 0.6, false, true);
     if (g && (g.tag === 'cafeCounter' || g.tag === 'konbiniCounter')) this.book.goal('counter');
   }
 
   private syncCat(dt: number) {
-    const t = this.body.translation();
+    const t = this.char.position();
     this.cat.pos.set(t.x, t.y - this.radius, t.z);
     this.catHolder.position.copy(this.cat.pos);
     this.catHolder.rotation.y = this.yaw;
-    const g = this.phys.groundBelow(t.x, t.y, t.z, this.radius + 0.12, false, this.collider);
+    const g = this.phys.groundBelow(t.x, t.y, t.z, this.radius + 0.12, false, true);
     this.cat.surface = g?.tag ?? '';
   }
 
@@ -375,7 +357,7 @@ export class Town {
   }
 
   private doSwat() {
-    const t = this.body.translation();
+    const t = this.char.position();
     const f = new THREE.Vector3(Math.sin(this.yaw), 0, Math.cos(this.yaw));
     const reach = new THREE.Vector3(t.x, t.y - this.radius, t.z).addScaledVector(f, 0.2 * this.kNow);
     let hit = false;
@@ -388,8 +370,11 @@ export class Town {
       p.body.wakeUp();
       const side = new THREE.Vector3(-f.z, 0, f.x).multiplyScalar((Math.random() - 0.5) * 0.6);
       const dir = f.clone().add(side).normalize();
-      p.body.applyImpulse({ x: dir.x * (0.9 * m + 0.08), y: 0.35 * m + 0.02, z: dir.z * (0.9 * m + 0.08) }, true);
-      p.body.applyTorqueImpulse({ x: (Math.random() - 0.5) * 0.004, y: (Math.random() - 0.5) * 0.004, z: (Math.random() - 0.5) * 0.004 }, true);
+      // a proper cat swipe: things slide, lift a little and tumble
+      const vh = p === this.layout.ball ? 3.2 : 2.4, vu = p === this.layout.ball ? 1.4 : 1.1;
+      p.body.applyImpulse({ x: dir.x * vh * m, y: vu * m, z: dir.z * vh * m }, true);
+      const tq = 0.02 * m;
+      p.body.applyTorqueImpulse({ x: dir.z * tq, y: (Math.random() - 0.5) * tq, z: -dir.x * tq }, true);
       this.touch(p, true);
       hit = true;
     }

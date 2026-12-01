@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import type { Physics } from './physics';
+import type { PhysicsLike } from './physicsApi';
 
 let envRampTex: THREE.DataTexture | null = null;
 /** Three-tone ramp for the painterly town look. */
@@ -90,8 +90,8 @@ export function noiseTex(base: string, spots: string[], size = 256, density = 0.
     const n = Math.round(w * h * 0.02 * density);
     for (let i = 0; i < n; i++) {
       ctx.fillStyle = spots[Math.floor(rnd() * spots.length)];
-      ctx.globalAlpha = 0.25 + rnd() * 0.4;
-      const r = 0.6 + rnd() * 2.2;
+      ctx.globalAlpha = 0.18 + rnd() * 0.3;
+      const r = 0.5 + rnd() * 1.6;
       ctx.beginPath();
       ctx.arc(rnd() * w, rnd() * h, r, 0, Math.PI * 2);
       ctx.fill();
@@ -116,7 +116,7 @@ export class Builder {
   group = new THREE.Group();
   private parts: StaticPart[] = [];
 
-  constructor(public phys: Physics) {}
+  constructor(public phys: PhysicsLike) {}
 
   /** Box by centre + full size. `collide` = true or a surface tag. */
   box(x: number, y: number, z: number, w: number, h: number, d: number, mat: THREE.Material, opts: { collide?: boolean | string; yaw?: number; cast?: boolean; rot?: THREE.Euler } = {}) {
@@ -128,10 +128,7 @@ export class Builder {
     m.compose(new THREE.Vector3(x, y, z), q, new THREE.Vector3(1, 1, 1));
     g.applyMatrix4(m);
     this.parts.push({ geo: g, mat, cast: opts.cast ?? true });
-    if (opts.collide) {
-      const c = this.phys.box(x, y, z, w / 2, h / 2, d / 2, typeof opts.collide === 'string' ? opts.collide : undefined, opts.yaw ?? 0);
-      if (opts.rot) c.setRotation({ x: q.x, y: q.y, z: q.z, w: q.w });
-    }
+    if (opts.collide) this.phys.box(x, y, z, w / 2, h / 2, d / 2, typeof opts.collide === 'string' ? opts.collide : undefined, opts.yaw ?? 0, opts.rot ? q : undefined);
   }
 
   /** Box by min/max corners (axis aligned). */

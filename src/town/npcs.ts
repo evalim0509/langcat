@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import type { LanguagePack, Line, OneLiner } from '../lang/types';
 import type { TownLayout } from './layout';
 import { Gesture, NpcLook, NpcModel } from './npcModel';
-import type { Physics, PropBody } from './physics';
+import type { PhysicsLike as Physics, PropBody } from './physicsApi';
 import { toon } from './builder';
 
 export interface CatInfo {

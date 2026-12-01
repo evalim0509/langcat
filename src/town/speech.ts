@@ -101,8 +101,10 @@ export class Speech {
       v.project(this.camera);
       const hidden = v.z > 1 || v.z < -1;
       b.el.style.visibility = hidden ? 'hidden' : 'visible';
-      const x = Math.max(80, Math.min(w - 80, (v.x * 0.5 + 0.5) * w));
-      const y = Math.max(70, Math.min(hgt - 160, (-v.y * 0.5 + 0.5) * hgt));
+      // keep the whole bubble on screen, below the top HUD (heads are often above the frame at cat height)
+      const bw = b.el.offsetWidth || 200, bh = b.el.offsetHeight || 80;
+      const x = Math.max(bw / 2 + 8, Math.min(w - bw / 2 - 8, (v.x * 0.5 + 0.5) * w));
+      const y = Math.max(bh + 64, Math.min(hgt - 170, (-v.y * 0.5 + 0.5) * hgt));
       b.el.style.transform = `translate(${x}px, ${y}px) translate(-50%, -100%)`;
     }
   }

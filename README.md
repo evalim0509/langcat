@@ -5,9 +5,9 @@ learn Japanese by listening to the people around you: a café owner taking
 orders, someone asking for directions, a shopkeeper naming the things you knock
 off the counter.
 
-This first milestone is the **Cat Studio**: the designer used to create the
-cats players can choose from. It doubles as a playable demo of the game's look
-and feel.
+Players design their own cat in the **Cat Studio**, pick it on the
+"choose your cat" screen, and spawn in **ひだまり ちょう (Hidamari Town)**: a
+café, a convenience store and a park full of people speaking beginner Japanese.
 
 ## Run it
 
@@ -35,6 +35,23 @@ camera angles (`/preview.html?cat=tora&view=face&pose=sit`).
 Designs are saved with a Japanese name (the name list doubles as vocabulary)
 and can be marked **In game** so they show up on the player's "choose your cat"
 screen (menu → Player preview).
+
+## The town
+
+| Place | What happens there |
+| --- | --- |
+| **カフェ ひだまり** (café) | Customers order coffee or tea and cake at the counter, the owner makes it and serves it, they sit down, then say ごちそうさま でした on the way out. The cat can jump on the counter (and gets told off), sit in the window, and swat cups off. |
+| **まねきマート** (konbini) | The door chimes and the clerk calls いらっしゃいませー. Customers buy onigiri and bento (「あたためますか？」). Shelves, a cooler and a magazine rack to climb and knock things off. |
+| **ひだまり こうえん** (park) | A traveller asks grandpa on the bench for directions (えき は どこ です か？), a kid plays with a ball, pigeons scatter when you run at them. |
+
+- **Controls (phone):** drag on the left half to move, push the stick fully to run, drag on the right half to look around, pinch to zoom. Buttons: ジャンプ jump, パンチ swat, ゴロン roll, にゃー meow.
+- **Controls (keyboard):** WASD / arrows, Shift to run, Space jump, F swat, R roll, M meow, mouse drag to look, wheel to zoom.
+- **Learning:** every line appears in a bubble with kana, romaji and English (romaji and English can be turned off in the menu) and is spoken aloud in Japanese where the browser has a Japanese voice. Words you hear, signs you walk past and objects you touch or knock over go into the **ことばノート** word book. **やること** lists beginner goals.
+- People react to the cat: they notice it, answer its meows, pet it if it sits still next to them, and name whatever it knocks over (あっ、コップ！).
+- **Physics:** Rapier (WebAssembly). If WebAssembly is unavailable the town falls back to a small built-in JavaScript physics engine (force it with `?lite`).
+- **More towns later:** everything the town says lives in a language pack (`src/lang/ja.ts`, typed by `src/lang/types.ts`), so another town or language is another pack.
+
+Town code lives in `src/town/`: `layout.ts` (the map, colliders, props), `npcs.ts` (routines and reactions), `npcModel.ts` (the people), `town.ts` (cat controller, camera, world events), `speech.ts`, `wordbook.ts`, `townUI.ts`, `input.ts`.
 
 ## How the cat is built
 
@@ -70,9 +87,10 @@ There are no model files. The cat is generated in the browser:
   and can be read back to bake the chosen cats into the game as starter cats.
 - **Anywhere else**: `localStorage` in that browser.
 
-## Next milestones
+## Milestones
 
 1. ~~Cat studio~~
-2. Town (まち): café street, station, shrine, park
-3. NPCs and dialogue: ordering coffee, asking for directions, in Japanese
-4. Objects: knock things over and hear what they are called
+2. ~~Town: café, konbini, park~~
+3. ~~People and dialogue in beginner Japanese~~
+4. ~~Interactive objects that teach their names~~
+5. Next: more places and lessons, choosing between towns and languages

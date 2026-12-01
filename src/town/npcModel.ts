@@ -214,7 +214,7 @@ export class NpcModel {
       default: {
         cap();
         // fringe
-        add(new THREE.SphereGeometry(0.07, 12, 8), 0, 0.085, 0.07, 1.5, 0.5, 0.6);
+        add(new THREE.SphereGeometry(0.07, 12, 8), 0, 0.1, 0.075, 1.45, 0.38, 0.55);
         if (look.hairStyle === 'bob') add(new THREE.SphereGeometry(0.13, 14, 10), 0, -0.02, -0.02, 1.08, 0.95, 1.0);
         if (look.hairStyle === 'long') add(new THREE.BoxGeometry(0.24, 0.32, 0.08), 0, -0.13, -0.08);
         if (look.hairStyle === 'bun') add(new THREE.SphereGeometry(0.06, 12, 10), 0, 0.14, -0.06);

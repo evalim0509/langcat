@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { Builder, canvasTex, FONT, noiseTex, signTex, tiledPlane, toon } from './builder';
-import type { Physics, PropBody } from './physics';
+import type { PhysicsLike as Physics, PropBody } from './physicsApi';
 
 // Ground levels (metres): road 0, sidewalks / floors / park 0.12
 export const SIDEWALK = 0.12;
@@ -37,8 +37,8 @@ export function buildTown(phys: Physics): TownLayout {
 
   // ---- ground ---------------------------------------------------------------
   phys.box(0, -0.25, 0, 60, 0.25, 60); // world slab, top at y=0
-  const asphalt = noiseTex(C.asphalt, ['#6a6f75', '#8a8f95', '#5d6166'], 256, 1.2);
-  b.mesh(tiledPlane(60, 7, 3), toon('#ffffff', { map: asphalt }), new THREE.Vector3(0, 0.001, 0));
+  const asphalt = noiseTex(C.asphalt, ['#757a80', '#83888e', '#6e7379'], 256, 0.7);
+  b.mesh(tiledPlane(60, 7, 1.5), toon('#ffffff', { map: asphalt }), new THREE.Vector3(0, 0.001, 0));
   // road lines: centre dashes + "とまれ" (stop) marking
   const lineMat = toon(C.line);
   for (let x = -28; x < 28; x += 3) b.box(x, 0.004, 0, 1.6, 0.006, 0.12, lineMat, { cast: false });
@@ -64,6 +64,12 @@ export function buildTown(phys: Physics): TownLayout {
     b.mesh(tiledPlane(60, 2.6, 1.2), paverMat, new THREE.Vector3(0, S + 0.001, zc));
     phys.box(0, S / 2, zc, 30, S / 2, 1.3);
     b.box(0, S / 2, zc > 0 ? 3.05 : -3.05, 60, S, 0.12, toon(C.curb), { cast: false });
+    // invisible ramp over the curb so a small cat can trot up onto the pavement:
+    // its top face runs from the road (|z| 2.6, y 0) to the pavement edge (|z| 3.0, y 0.12)
+    const sg = zc > 0 ? 1 : -1;
+    const run = 0.4, ang = Math.atan2(S, run), half = Math.hypot(run, S) / 2, th = 0.04;
+    const ny = Math.cos(ang), nz = -sg * Math.sin(ang);
+    phys.box(0, S / 2 + 0.004 - th * ny, sg * (2.6 + run / 2) - th * nz, 30, th, half, undefined, 0, new THREE.Quaternion().setFromEuler(new THREE.Euler(-sg * ang, 0, 0)));
   }
   // lots behind the north sidewalk (building floors) and the park
   phys.box(0, S / 2, -18, 30, S / 2, 12.4);
