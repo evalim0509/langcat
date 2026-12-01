@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,maximum-scale=1,user-scalable=no" />
+<meta name="theme-color" content="#a9dcff" />
+<meta name="claude:viewport-fit-sides" content="cover" />
+<title>LangCat Studio</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=M+PLUS+Rounded+1c:wght@500;700;800&display=swap" rel="stylesheet" />
+</head>
+<body>
+<div id="app">
+  <canvas id="gl" tabindex="0" aria-label="3D cat preview"></canvas>
+  <div class="loading" id="loading">
+    <div class="paws" id="paws"></div>
+    <h1>LangCat</h1>
+    <div class="sub" id="load-msg">ねこを つくっています… Making your cat</div>
+    <div class="bar"><i id="load-bar"></i></div>
+  </div>
+</div>
+<script type="module" src="/src/main.ts"></script>
+</body>
+</html>
