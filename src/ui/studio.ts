@@ -112,6 +112,7 @@ export class StudioUI {
     app.anim.onMeow = () => this.say('にゃー！', 'nyā', 'meow');
     this.installPetting();
     this.installKeys();
+    addEventListener('resize', () => setTimeout(() => this.frameCamera(this.tab === 'eyes' || this.tab === 'face' ? 'face' : 'body'), 50));
   }
 
   // ---------------------------------------------------------------------------
@@ -174,6 +175,7 @@ export class StudioUI {
       if (!moved) this.sheet.classList.toggle('collapsed');
       else if (hgt < 170) this.sheet.classList.add('collapsed');
       else document.documentElement.style.setProperty('--sheet-h', Math.round(hgt) + 'px');
+      setTimeout(() => this.updateInsets(), 320);
     };
     handle.addEventListener('pointerup', end);
     handle.addEventListener('pointercancel', end);
@@ -218,19 +220,29 @@ export class StudioUI {
     this.flashHint(hints[id]);
   }
 
-  private frameCamera(kind: 'body' | 'face') {
+  /** Tell the camera which part of the screen the panels cover. */
+  updateInsets() {
+    const st = this.app.stage;
+    if (this.el.hidden || this.app.mode !== 'studio') { st.insets = { right: 0, bottom: 0 }; return; }
+    const wide = matchMedia('(min-width: 900px) and (min-height: 560px)').matches;
+    const dock = this.el.querySelector('.dock') as HTMLElement;
+    const r = dock.getBoundingClientRect();
+    if (wide) st.insets = { right: innerWidth - r.left + 8, bottom: 0 };
+    else st.insets = { right: 0, bottom: Math.max(0, innerHeight - r.top - 6) };
+  }
+
+  frameCamera(kind: 'body' | 'face') {
+    this.updateInsets();
+    const st = this.app.stage;
     const s = this.app.rig.root.scale.x;
-    const narrow = innerWidth < 900;
     if (kind === 'face') {
       const head = this.app.rig.boneByName['head'];
-      const p = new THREE.Vector3(0, 0.06, 0.1);
+      const p = new THREE.Vector3(0, 0.05, 0.08);
       head.localToWorld(p);
-      // keep the face above the bottom sheet on phones
-      if (narrow) p.y -= 0.1 * s;
-      this.app.stage.focus(p, (narrow ? 1.35 : 1.0) * s, new THREE.Vector3(0.35, 0.18, 1).normalize());
+      st.focus(p, st.fitDistance(0.24 * s), new THREE.Vector3(0.3, 0.12, 1).normalize());
     } else {
-      const t = new THREE.Vector3(0, (narrow ? 0.3 : 0.46) * s, 0);
-      this.app.stage.focus(t, (narrow ? 3.4 : 2.7) * s, new THREE.Vector3(0.55, 0.32, 0.77).normalize());
+      const tall = this.tab === 'pose' && (this.pose === 'sit' || this.pose === 'happy');
+      st.focus(new THREE.Vector3(0, (tall ? 0.56 : 0.48) * s, -0.08 * s), st.fitDistance(0.78 * s), new THREE.Vector3(0.62, 0.3, 0.72).normalize());
     }
   }
 
@@ -261,6 +273,7 @@ export class StudioUI {
         this.toolsRow.append(h('button', { class: 'tool', style: { minWidth: '84px' }, 'aria-pressed': String(this.pose === p.id), 'data-pose': p.id, onclick: () => {
           this.pose = p.id;
           app.setPose(p.id);
+          this.frameCamera('body');
           for (const b of this.toolsRow.querySelectorAll('[data-pose]')) b.setAttribute('aria-pressed', String((b as HTMLElement).dataset.pose === p.id));
           this.say(p.ja, p.romaji, p.en.toLowerCase());
         } }, h('span', { class: 'ja', style: { fontSize: '15px' } }, p.ja.length > 4 ? 'こうばこ' : p.ja), p.en));
@@ -633,20 +646,24 @@ function vslider(onChange: (v: number) => void, init: number) {
   el.append(h('div', { class: 'trk' }), fil, knob);
   const set = (v: number) => {
     v = Math.min(1, Math.max(0, v));
-    const pct = 4 + v * (132 - 8);
+    const H = el.clientHeight || 132;
+    const pct = 4 + v * (H - 8);
     fil.style.height = pct - 4 + 'px';
     knob.style.bottom = pct + 'px';
     el.setAttribute('aria-valuenow', String(Math.round(v * 100)));
     return v;
   };
   set(init);
+  requestAnimationFrame(() => set(init));
+  let last = init;
+  new ResizeObserver(() => set(last)).observe(el);
   const fromEvent = (e: PointerEvent) => {
     const r = el.getBoundingClientRect();
     return 1 - (e.clientY - r.top - 4) / (r.height - 8);
   };
   let on = false;
-  el.addEventListener('pointerdown', (e) => { on = true; el.setPointerCapture(e.pointerId); onChange(set(fromEvent(e))); e.stopPropagation(); });
-  el.addEventListener('pointermove', (e) => { if (on) onChange(set(fromEvent(e))); });
+  el.addEventListener('pointerdown', (e) => { on = true; el.setPointerCapture(e.pointerId); onChange(last = set(fromEvent(e))); e.stopPropagation(); });
+  el.addEventListener('pointermove', (e) => { if (on) onChange(last = set(fromEvent(e))); });
   el.addEventListener('pointerup', () => (on = false));
   el.addEventListener('pointercancel', () => (on = false));
   return el;

@@ -275,17 +275,22 @@ export class CatRig {
       const ears = w(iEar) + w(iEarIn);
       const along = (x - TAIL_BASE[0]) * TAIL_DIR[0] + (y - TAIL_BASE[1]) * TAIL_DIR[1] + (z - TAIL_BASE[2]) * TAIL_DIR[2];
       // head: forehead lines run front-to-back (coordinate x), cheek lines horizontal
-      const fore = smooth(0.79, 0.86, y);
-      const headC = fore * (x * 1.15) + (1 - fore) * (y * 1.2 + Math.abs(x) * 0.6 + 0.3);
+      // (never blend the two coordinates: that packs many thin lines into the
+      // transition; fade the stripes out across it instead)
+      const fore = smooth(0.8, 0.87, y);
+      const headC = fore > 0.5 ? x * 1.15 : y * 1.2 + Math.abs(x) * 0.6 + 0.3;
+      const headFade = Math.abs(fore - 0.5) * 2;
       const torsoC = z * 0.95 + (y - 0.5) * 0.25;
       const legC = y * 1.05;
       const tailC = along * 0.8 + 1.7;
       let best = torso, c = torsoC;
       if (legs > best) { best = legs; c = legC; }
       if (tail > best) { best = tail; c = tailC; }
-      if (head > best) { best = head; c = headC; }
+      let hf = 1;
+      if (head > best) { best = head; c = headC; hf = headFade * headFade; }
       const total = torso + legs + tail + head + ears + 1e-6;
       let fade = Math.min(1, Math.max(0, (best / total - 0.55) / 0.3));
+      fade *= hf;
       if (ears > best) fade = 0;
       // muzzle and chin stay plain, belly underside lighter
       fade *= 1 - 0.85 * w(iMuz);
@@ -319,7 +324,7 @@ export class CatRig {
       o[0] = nx(v) * (0.55 + 0.3 * under);
       o[1] = ny(v) * 0.35 - 0.75 * under;
       o[2] = nz(v) * 0.4;
-      return w * 0.052;
+      return w * 0.066;
     });
     add('chest', (v, o) => {
       o[0] = nx(v); o[1] = ny(v) * 0.6; o[2] = nz(v) + 0.25;
@@ -617,6 +622,15 @@ export class CatRig {
   }
 
   // ---- layer helpers --------------------------------------------------------
+  /** Cheap per-stroke update: re-upload the touched attributes. */
+  touchLayers(which: (keyof Layers)[]) {
+    const g = this.geometry;
+    for (const w of which) {
+      const name = w === 'color' ? 'color' : w === 'pattern' ? 'aPattern' : w === 'fur' ? 'aFur' : w === 'comb' ? 'aComb' : '';
+      if (name) g.getAttribute(name).needsUpdate = true;
+    }
+  }
+
   markLayers(which: (keyof Layers)[]) {
     const g = this.geometry;
     for (const w of which) {

@@ -119,7 +119,7 @@ export class CatParts {
     for (const m of this.eyeMats) {
       m.uniforms.uLook.value.copy(this.look);
       const open = eyeOpen * (1 - this.blink) * (1 - this.squint * 0.55);
-      m.uniforms.uLidTop.value = -0.18 + 1.08 * open;
+      m.uniforms.uLidTop.value = -0.3 + 1.47 * open;
       m.uniforms.uLidBottom.value = 0.3 + 0.5 * Math.min(1, open * 1.3) - this.squint * 0.18;
     }
   }

@@ -130,6 +130,7 @@ export class ToolController {
       this.emitRegion(p.region, e.clientX, e.clientY);
     } else if (this.tool === 'fill') {
       this.fillRegion(p.hit.face!.a);
+      this.rig.markLayers(['color']);
       this.cb.onCommit(['color', 'pattern']);
       this.stage.controls.enabled = true;
     } else {
@@ -218,6 +219,7 @@ export class ToolController {
     } else {
       this.frame();
       if (a.changed.has('sculpt')) this.rig.apply();
+      this.rig.markLayers([...a.changed].filter((k) => k !== 'sculpt'));
       this.cb.onCommit([...a.changed]);
       if (!matchMedia('(pointer: fine)').matches) this.hideRing();
     }
@@ -296,6 +298,7 @@ export class ToolController {
     const keys = this.layerKeysFor(this.tool);
     keys.forEach((k) => a?.changed.add(k));
     if (keys.includes('sculpt')) this.rig.apply();
+    else this.rig.touchLayers(keys);
     this.cb.onLayers(keys);
   }
 

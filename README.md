@@ -1,1 +1,78 @@
-# langcat
+# LangCat
+
+A cozy 3D web game for phones: you are a cat in a small Japanese town, and you
+learn Japanese by listening to the people around you: a café owner taking
+orders, someone asking for directions, a shopkeeper naming the things you knock
+off the counter.
+
+This first milestone is the **Cat Studio**: the designer used to create the
+cats players can choose from. It doubles as a playable demo of the game's look
+and feel.
+
+## Run it
+
+```bash
+npm install
+npm run dev          # http://localhost:5173 (also on your LAN for phone testing)
+npm run build        # production build in dist/
+npm run build:single # one self-contained dist-single/index.html (used for the hosted demo)
+```
+
+`preview.html` is a bare render harness used for checking the model from fixed
+camera angles (`/preview.html?cat=tora&view=face&pose=sit`).
+
+## What the studio does
+
+| Tab | What you can do |
+| --- | --- |
+| **Shape** | Drag body parts directly on the cat: pull the belly down to make it chubbier, stretch the legs, the tail, the ears, the neck, puff the cheeks. Or rub with Inflate / Deflate / Smooth sculpt brushes. Every part also has a slider. |
+| **Paint** | Brush, airbrush, blend and fill straight onto the fur, with left/right mirroring. Eight real coat patterns (tuxedo, bicolour, calico, tortie, colourpoint…), tabby stripes you can paint on or off, four tabby styles. |
+| **Fur** | Fluff, trim and comb brushes plus global length, density, softness, clumping, frosted tips, droop and ink outline. |
+| **Eyes** | Iris colour per eye (odd eyes work), size, spacing, shape, openness, pupil shape and size, sparkle, and quick looks. |
+| **Face** | Nose colour and size, inner ears, toe beans, whisker count, length, curve and colour. |
+| **Pose** | Stand, walk, sit, loaf (香箱座り), stretch, happy; meow, purr and shake; personality sliders (energy, tail mood, curiosity, blinking). Tap the cat to pet it. |
+
+Designs are saved with a Japanese name (the name list doubles as vocabulary)
+and can be marked **In game** so they show up on the player's "choose your cat"
+screen (menu → Player preview).
+
+## How the cat is built
+
+There are no model files. The cat is generated in the browser:
+
+1. **Anatomy** (`src/cat/anatomy.ts`): a 28-bone skeleton and ~60 soft
+   primitives (ellipsoids, tapered capsules, cupped ears, toe beans, eye
+   sockets) blended with smooth signed-distance unions.
+2. **Mesher** (`src/cat/mesher.ts`): surface nets over the distance field,
+   then relaxation and projection back onto the surface. About 33k vertices /
+   67k triangles. Only IEEE-exact arithmetic is used, so the mesh is
+   bit-identical on every device and per-vertex paint saved on a phone loads on
+   a laptop. The result is cached in IndexedDB.
+3. **Rig** (`src/cat/catRig.ts`): skin weights and body-part regions come from
+   the same primitives. Proportions are bone transforms (leg length, head size,
+   ear shape…) plus procedural morphs (belly, cheeks, chest, eye sockets…),
+   baked into the bind pose on the CPU so animation stays on the GPU.
+4. **Layers**: colour, tabby mask, fur length, comb direction and sculpt
+   offset are stored per vertex; they are what the brushes edit and what a save
+   file contains (9 bytes per vertex, delta-coded and deflated).
+5. **Look** (`src/cat/materials.ts`): soft two-tone toon shading with rim
+   light, an ink outline, 6–20 shell layers of fur, procedural tabby stripes,
+   and a single-shader eye with slit pupils, glints and eyelids.
+6. **Motion** (`src/cat/animator.ts`): procedural poses and life layers
+   (breathing, blinking, ear twitches, tail sway, head tracking).
+
+## Saving
+
+`src/app/storage.ts` picks a backend at start-up:
+
+- **Hosted as a claude.ai artifact**: designs go to the artifact's database
+  (collections `cats` and `catLayers`), so they are the same on every device
+  and can be read back to bake the chosen cats into the game as starter cats.
+- **Anywhere else**: `localStorage` in that browser.
+
+## Next milestones
+
+1. ~~Cat studio~~
+2. Town (まち): café street, station, shrine, park
+3. NPCs and dialogue: ordering coffee, asking for directions, in Japanese
+4. Objects: knock things over and hear what they are called

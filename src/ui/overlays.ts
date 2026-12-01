@@ -33,22 +33,31 @@ function restore(app: App, s: Snapshot) {
 }
 
 const presetThumbs = new Map<string, string>();
-async function thumbsForPresets(app: App) {
+let thumbJob: Promise<void> | null = null;
+/** Render starter-cat thumbnails one at a time (calls onEach as each is ready). */
+function thumbsForPresets(app: App, onEach?: (id: string, url: string) => void) {
+  for (const [id, url] of presetThumbs) onEach?.(id, url);
   const missing = PRESETS.filter((p) => !presetThumbs.has(p.id));
-  if (!missing.length) return;
-  const snap = snapshot(app);
-  const pose = app.anim.pose;
-  app.setPose('idle');
-  for (const p of missing) {
-    app.rig.params = { ...p.params };
+  if (!missing.length) return Promise.resolve();
+  if (thumbJob) return thumbJob.then(() => { for (const [id, url] of presetThumbs) onEach?.(id, url); });
+  thumbJob = (async () => {
     const { applyCoat } = await import('../cat/coat');
-    applyCoat(app.rig, p.coat, app.rig.params);
-    app.rig.apply(true);
-    presetThumbs.set(p.id, app.thumbnail(256));
-    await new Promise((r) => setTimeout(r, 0));
-  }
-  restore(app, snap);
-  app.setPose(pose);
+    const pose = app.anim.pose;
+    for (const p of missing) {
+      await new Promise((r) => setTimeout(r, 30));
+      const snap = snapshot(app);
+      app.rig.params = { ...p.params };
+      applyCoat(app.rig, p.coat, app.rig.params);
+      app.rig.apply(true);
+      const url = app.thumbnail(256);
+      presetThumbs.set(p.id, url);
+      restore(app, snap);
+      app.setPose(pose);
+      onEach?.(p.id, url);
+    }
+    thumbJob = null;
+  })();
+  return thumbJob;
 }
 
 export class Overlays {
@@ -203,7 +212,6 @@ export class Overlays {
     this.layer.append(g);
     const render = async () => {
       const list = await storage.list();
-      await thumbsForPresets(app);
       clear(body);
       body.append(h('div', { class: 'gal-sub' }, 'Saved designs', h('small', null, storage.kind === 'cloud' ? 'synced to this artifact' : 'in this browser')));
       if (!list.length) {
@@ -221,10 +229,14 @@ export class Overlays {
           g.remove();
           toast(this.layer, `New cat from ${p.name} · ${p.nameJa}`);
         } },
-        h('img', { class: 'thumb', src: presetThumbs.get(p.id) ?? '', alt: '' }),
+        h('img', { class: 'thumb', 'data-preset': p.id, src: presetThumbs.get(p.id) ?? EMPTY_IMG, alt: '' }),
         h('div', { class: 'meta' }, h('b', null, `${p.nameJa} ${p.name}`), h('span', null, `“${p.meaning}”`))));
       }
       body.append(sg);
+      thumbsForPresets(app, (id, url) => {
+        const img = sg.querySelector(`img[data-preset="${id}"]`) as HTMLImageElement | null;
+        if (img) img.src = url;
+      });
     };
     render();
   }
@@ -286,11 +298,13 @@ export class Overlays {
     app.mode = 'player';
     app.editable = false;
     this.studio.el.hidden = true;
+    this.studio.updateInsets();
+    app.stage.insets = { right: 0, bottom: 250 };
     app.turntable = false;
     app.setPose('happy');
 
     const saved = (await storage.list()).filter((d) => d.inLineup);
-    await thumbsForPresets(app);
+    if (!saved.length) await thumbsForPresets(app);
     type Option = { kind: 'saved'; d: DesignMeta } | { kind: 'preset'; p: Preset };
     const options: Option[] = saved.length ? saved.map((d) => ({ kind: 'saved', d })) : PRESETS.map((p) => ({ kind: 'preset', p }));
 
@@ -349,10 +363,13 @@ export class Overlays {
       h('div', { class: 'bottom' }, nameLine, carousel, h('div', { class: 'cta' }, pick)),
     );
     this.layer.append(ui);
-    app.stage.focus(new (await import('three')).Vector3(0, innerWidth < 900 ? 0.32 : 0.45, 0), innerWidth < 900 ? 3.1 : 2.6, new (await import('three')).Vector3(0.45, 0.22, 0.86).normalize());
+    const THREE = await import('three');
+    app.stage.focus(new THREE.Vector3(0, 0.45, -0.05), app.stage.fitDistance(0.66), new THREE.Vector3(0.45, 0.2, 0.87).normalize());
     choose(0);
   }
 }
+
+const EMPTY_IMG = 'data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw==';
 
 function step(state: string, n: string, title: string, sub: string) {
   return h('div', { class: 'step ' + state }, h('i', null, state === 'done' ? '✓' : n), h('div', null, h('b', null, title), h('span', null, sub)));

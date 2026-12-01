@@ -23,6 +23,10 @@ export class Stage {
   };
   private camTarget = new THREE.Vector3(0, 0.48, 0);
   private camGoal: { pos: THREE.Vector3; target: THREE.Vector3 } | null = null;
+  /** screen area covered by UI panels (px); the camera centres the cat in what is left */
+  insets = { right: 0, bottom: 0 };
+  private curInsets = { right: 0, bottom: 0 };
+  private size = { w: 1, h: 1 };
   lowPower: boolean;
 
   constructor(opts: StageOptions) {
@@ -108,10 +112,32 @@ export class Stage {
     const w = c.clientWidth || window.innerWidth;
     const h = c.clientHeight || window.innerHeight;
     this.renderer.setSize(w, h, false);
-    this.camera.aspect = w / h;
-    // keep the cat framed on tall phone screens
-    this.camera.fov = w / h < 0.75 ? 40 : 32;
+    this.size = { w, h };
+    this.applyView();
+  }
+
+  private applyView() {
+    const { w, h } = this.size;
+    const r = this.curInsets.right, b = this.curInsets.bottom;
+    const fw = w + r, fh = h + b;
+    this.camera.aspect = fw / fh;
+    this.camera.fov = fw / fh < 0.75 ? 44 : 32;
+    // render the lower-left part of a larger virtual view so the view centre
+    // sits in the middle of the area not covered by panels
+    this.camera.setViewOffset(fw, fh, r, b, w, h);
     this.camera.updateProjectionMatrix();
+  }
+
+  /** Distance at which a sphere of `radius` fits the visible (uncovered) area. */
+  fitDistance(radius: number) {
+    const { w, h } = this.size;
+    const r = this.insets.right, b = this.insets.bottom;
+    const fw = w + r, fh = h + b;
+    const fov = fw / fh < 0.75 ? 44 : 32;
+    const t = Math.tan(THREE.MathUtils.degToRad(fov / 2));
+    const tv = t * Math.max(0.2, (h - b) / fh);
+    const th = t * Math.max(0.2, (w - r) / fh);
+    return radius / Math.min(tv, th);
   }
 
   /** Smoothly move the camera to frame something. */
@@ -122,6 +148,13 @@ export class Stage {
 
   update(dt: number) {
     this.skyUniforms.uTime.value += dt;
+    const ki = 1 - Math.pow(0.002, dt);
+    const ci = this.curInsets;
+    if (Math.abs(ci.right - this.insets.right) + Math.abs(ci.bottom - this.insets.bottom) > 0.5) {
+      ci.right += (this.insets.right - ci.right) * ki;
+      ci.bottom += (this.insets.bottom - ci.bottom) * ki;
+      this.applyView();
+    }
     if (this.camGoal) {
       const k = 1 - Math.pow(0.0015, dt);
       this.controls.target.lerp(this.camGoal.target, k);

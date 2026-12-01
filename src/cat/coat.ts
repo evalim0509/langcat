@@ -151,7 +151,7 @@ export function applyCoat(rig: CatRig, recipe: CoatRecipe, params: CatParams) {
     f -= 0.55 * w(idx.muzzle) + 0.45 * w(idx.paws) + 0.62 * ears;
     f -= 0.4 * smooth(0.8, 0.86, y) * head * smooth(0.5, 0.6, z); // short on the forehead
     const ex = Math.sign(x) * 0.062, ed = Math.hypot(x - ex, y - 0.814, z - 0.549);
-    f *= smooth(0.062, 0.115, ed);
+    f *= smooth(0.07, 0.14, ed);
     L.fur[v] = Math.max(0.0, f);
     L.comb[v * 3] = L.comb[v * 3 + 1] = L.comb[v * 3 + 2] = 0;
     L.sculpt[v] = 0;
