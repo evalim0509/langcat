@@ -129,7 +129,7 @@ export class App {
     if (!this.townLoading) {
       this.townLoading = (async () => {
         const { Town } = await import('../town/town');
-        const t = new Town(this.stage.renderer.domElement.parentElement!, this.stage.renderer.domElement);
+        const t = new Town(this.stage.renderer.domElement.parentElement!, this.stage.renderer.domElement, this.stage.renderer);
         await t.init(onProgress);
         return t;
       })();
@@ -141,7 +141,7 @@ export class App {
     this.stage.controls.enabled = false;
     this.mode = 'town';
     this.rig.root.position.set(0, 0, 0);
-    town.enter(this.rig, this.anim);
+    town.enter(this.rig, this.anim, { text: this.design.nameJa || this.design.name, romaji: this.design.name });
     this.onModeChange.forEach((f) => f('town'));
   }
 

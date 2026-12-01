@@ -51,8 +51,10 @@ const GROUP_TITLES: Record<string, [string, string]> = {
 export const POSES: { id: PoseName; ja: string; romaji: string; en: string }[] = [
   { id: 'idle', ja: 'たつ', romaji: 'tatsu', en: 'Stand' },
   { id: 'walk', ja: 'あるく', romaji: 'aruku', en: 'Walk' },
+  { id: 'run', ja: 'はしる', romaji: 'hashiru', en: 'Run' },
   { id: 'sit', ja: 'すわる', romaji: 'suwaru', en: 'Sit' },
   { id: 'loaf', ja: 'こうばこずわり', romaji: 'kōbako-zuwari', en: 'Loaf' },
+  { id: 'sleep', ja: 'ねる', romaji: 'neru', en: 'Lie down' },
   { id: 'stretch', ja: 'のび', romaji: 'nobi', en: 'Stretch' },
   { id: 'happy', ja: 'うれしい', romaji: 'ureshii', en: 'Happy' },
 ];

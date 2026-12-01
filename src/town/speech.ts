@@ -20,7 +20,10 @@ export class Speech {
   private voice: SpeechSynthesisVoice | null = null;
   onHeard?: (ids: string[]) => void;
   hearRange = 9;
-  showRange = 14;
+  showRange = 10;
+  /** one speaker at a time: who holds the floor and until when */
+  private floorOwner = '';
+  private busyUntil = 0;
 
   constructor(private layer: HTMLElement, private camera: THREE.Camera, private pack: LanguagePack, private catPos: THREE.Vector3) {
     let s: SpeechSettings = { romaji: true, english: true, voice: true };
@@ -44,13 +47,35 @@ export class Speech {
     return typeof speechSynthesis !== 'undefined';
   }
 
-  /** Show a line over `who`. Returns how long to wait before the next line. */
-  say(who: Speaker, line: OneLiner | Line, opts: { offset?: number } = {}): number {
+  /** Is the floor free for this conversation/speaker? */
+  floorFree(owner: string) {
+    return performance.now() >= this.busyUntil || this.floorOwner === owner;
+  }
+
+  /** Is a speaker close enough that their lines are shown (and should wait their turn)? */
+  near(who: Speaker) {
+    return who.headWorld().distanceTo(this.catPos) <= this.showRange;
+  }
+
+  /**
+   * Show a line over `who`. Returns how long to wait before the next line.
+   * Only one bubble is on screen at a time: reactions are dropped while
+   * someone else is talking; conversations wait for the floor (see Director).
+   */
+  say(who: Speaker, line: OneLiner | Line, opts: { offset?: number; owner?: string; react?: boolean } = {}): number {
     const head = who.headWorld();
     const dist = head.distanceTo(this.catPos);
     const len = [...line.text].length;
-    const dur = Math.max(2.0, 1.1 + len * 0.16);
+    const dur = Math.max(2.6, 1.6 + len * 0.2);
     if (dist > this.showRange) return Math.min(dur, 1.6);
+    const owner = opts.owner ?? who.id;
+    if (!this.floorFree(owner)) {
+      if (opts.react) return 0;
+    }
+    // clear whoever was speaking before
+    for (const [id, ob] of this.bubbles) if (id !== who.id) { ob.el.remove(); this.bubbles.delete(id); }
+    this.floorOwner = owner;
+    this.busyUntil = performance.now() + (dur + 0.6) * 1000;
     let b = this.bubbles.get(who.id);
     if (!b) {
       b = { el: h('div', { class: 'tbubble' }), who, until: 0, offset: opts.offset ?? 0.32 };

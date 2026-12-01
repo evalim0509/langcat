@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import type { PhysicsLike } from './physicsApi';
 
 let envRampTex: THREE.DataTexture | null = null;
@@ -119,8 +120,12 @@ export class Builder {
   constructor(public phys: PhysicsLike) {}
 
   /** Box by centre + full size. `collide` = true or a surface tag. */
-  box(x: number, y: number, z: number, w: number, h: number, d: number, mat: THREE.Material, opts: { collide?: boolean | string; yaw?: number; cast?: boolean; rot?: THREE.Euler } = {}) {
-    const g = new THREE.BoxGeometry(w, h, d);
+  box(x: number, y: number, z: number, w: number, h: number, d: number, mat: THREE.Material, opts: { collide?: boolean | string; yaw?: number; cast?: boolean; rot?: THREE.Euler; sharp?: boolean } = {}) {
+    // soft bevelled edges everywhere (catches light like real objects); tiny or huge boxes stay plain
+    const mn = Math.min(w, h, d), mx = Math.max(w, h, d);
+    const g = !opts.sharp && mn >= 0.03 && mx < 40
+      ? new RoundedBoxGeometry(w, h, d, 2, Math.min(0.03, mn * 0.22))
+      : new THREE.BoxGeometry(w, h, d);
     const m = new THREE.Matrix4();
     const q = new THREE.Quaternion();
     if (opts.rot) q.setFromEuler(opts.rot);
@@ -137,7 +142,7 @@ export class Builder {
   }
 
   cyl(x: number, y: number, z: number, rTop: number, rBot: number, h: number, mat: THREE.Material, opts: { collide?: boolean | string; seg?: number; cast?: boolean; rot?: THREE.Euler } = {}) {
-    const g = new THREE.CylinderGeometry(rTop, rBot, h, opts.seg ?? 20);
+    const g = new THREE.CylinderGeometry(rTop, rBot, h, opts.seg ?? 32);
     const m = new THREE.Matrix4().compose(new THREE.Vector3(x, y, z), new THREE.Quaternion().setFromEuler(opts.rot ?? new THREE.Euler()), new THREE.Vector3(1, 1, 1));
     g.applyMatrix4(m);
     this.parts.push({ geo: g, mat, cast: opts.cast ?? true });
@@ -145,7 +150,7 @@ export class Builder {
   }
 
   sphere(x: number, y: number, z: number, r: number, mat: THREE.Material, sx = 1, sy = 1, sz = 1, cast = true) {
-    const g = new THREE.SphereGeometry(r, 16, 12);
+    const g = new THREE.SphereGeometry(r, 28, 20);
     g.scale(sx, sy, sz);
     g.translate(x, y, z);
     this.parts.push({ geo: g, mat, cast });

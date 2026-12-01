@@ -682,6 +682,12 @@ const MESH_KEY = (() => {
   return 'catmesh-v2-' + CELL + '-' + (h >>> 0).toString(36);
 })();
 async function cachedMesh(make: () => RawMesh): Promise<RawMesh> {
+  return cachedMeshKey(MESH_KEY, make);
+}
+
+/** Generate a mesh once and keep it in IndexedDB under `key`. */
+export async function cachedMeshKey(key: string, make: () => RawMesh): Promise<RawMesh> {
+  const MESH_KEY = key;
   try {
     const hit = await idbGet(MESH_KEY);
     if (hit && hit.positions && hit.indices) {

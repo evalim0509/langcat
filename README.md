@@ -44,14 +44,18 @@ screen (menu → Player preview).
 | **まねきマート** (konbini) | The door chimes and the clerk calls いらっしゃいませー. Customers buy onigiri and bento (「あたためますか？」). Shelves, a cooler and a magazine rack to climb and knock things off. |
 | **ひだまり こうえん** (park) | A traveller asks grandpa on the bench for directions (えき は どこ です か？), a kid plays with a ball, pigeons scatter when you run at them. |
 
-- **Controls (phone):** drag on the left half to move, push the stick fully to run, drag on the right half to look around, pinch to zoom. Buttons: ジャンプ jump, パンチ swat, ゴロン roll, にゃー meow.
-- **Controls (keyboard):** WASD / arrows, Shift to run, Space jump, F swat, R roll, M meow, mouse drag to look, wheel to zoom.
+- **Controls (phone):** drag on the left half to walk (a gentle stick: small pushes are a slow stroll), drag on the right half to look around, pinch to zoom. はしる toggles running. ジャンプ leaps to the paw mark shown on the surface ahead (counters, benches, crates, shelves) or hops if there is none. パンチ swats whatever the small arrow points at, away from the cat. ポーズ: sit, loaf (香箱座り), lie down, stretch, roll; the cat holds the pose until you move. Tap anything (objects, furniture, signs, people, the cat, the sky) to hear its name.
+- **Controls (keyboard):** WASD / arrows, hold Shift to run, Space jump, F swat, M meow, 1–5 poses, click to name things, mouse drag to look, wheel to zoom.
+- **Camera:** calm follow with low sensitivity; it never spins on its own except to swing away from walls, to look into a shop as you enter, and to turn toward people talking nearby.
+- **Time of day:** the sun button (or the menu) switches between day, evening and night: low warm sun, then street lamps, lit windows, a glowing café and konbini, stars and the moon. Greetings follow the time (こんにちは / こんばんは).
+- **Calm dialogue:** one speech bubble at a time; conversations wait their turn, passing remarks are rate-limited, and notifications queue one by one.
+- **People:** sculpted, skinned high-poly characters (`human.ts`) built like the cat: blended soft shapes meshed once, outfits painted per vertex, plus high-poly hair, faces, skirts, glasses and backpacks.
 - **Learning:** every line appears in a bubble with kana, romaji and English (romaji and English can be turned off in the menu) and is spoken aloud in Japanese where the browser has a Japanese voice. Words you hear, signs you walk past and objects you touch or knock over go into the **ことばノート** word book. **やること** lists beginner goals.
 - People react to the cat: they notice it, answer its meows, pet it if it sits still next to them, and name whatever it knocks over (あっ、コップ！).
 - **Physics:** Rapier (WebAssembly). If WebAssembly is unavailable the town falls back to a small built-in JavaScript physics engine (force it with `?lite`).
 - **More towns later:** everything the town says lives in a language pack (`src/lang/ja.ts`, typed by `src/lang/types.ts`), so another town or language is another pack.
 
-Town code lives in `src/town/`: `layout.ts` (the map, colliders, props), `npcs.ts` (routines and reactions), `npcModel.ts` (the people), `town.ts` (cat controller, camera, world events), `speech.ts`, `wordbook.ts`, `townUI.ts`, `input.ts`.
+Town code lives in `src/town/`: `layout.ts` (the map, colliders, props, tappable names, night lights), `npcs.ts` (routines and reactions), `human.ts` + `npcModel.ts` (the people), `town.ts` (cat controller, jump/swat assist, camera, tap-to-name, world events), `timeOfDay.ts`, `speech.ts`, `wordbook.ts`, `townUI.ts`, `input.ts`, `physics.ts` / `physicsLite.ts`.
 
 ## How the cat is built
 

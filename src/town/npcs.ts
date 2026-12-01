@@ -4,6 +4,7 @@ import type { TownLayout } from './layout';
 import { Gesture, NpcLook, NpcModel } from './npcModel';
 import type { PhysicsLike as Physics, PropBody } from './physicsApi';
 import { toon } from './builder';
+import type { HumanMesh } from './human';
 
 export interface CatInfo {
   pos: THREE.Vector3;
@@ -12,10 +13,13 @@ export interface CatInfo {
   rolling: boolean;
   sitting: boolean;
   idleTime: number;
+  pose: string;
 }
 
 export interface SpeechSink {
-  say(npc: Npc, line: OneLiner | Line): number; // returns seconds to wait
+  say(npc: Npc, line: OneLiner | Line, opts?: { owner?: string; react?: boolean }): number; // seconds to wait (0 = not shown)
+  floorFree(owner: string): boolean;
+  near(who: Npc): boolean;
 }
 
 type Task = Generator<unknown, void, number>;
@@ -32,8 +36,12 @@ export class Npc {
   cool = new Map<string, number>();
   holding: THREE.Object3D | null = null;
   petting = 0;
-  constructor(public id: string, public label: string, public role: string, look: NpcLook, public voice: { pitch: number; rate: number }, start: string, public layout: TownLayout) {
-    this.model = new NpcModel(look);
+  /** vocabulary id for tap-to-name */
+  word = '';
+  height: number;
+  constructor(public id: string, public label: string, public role: string, look: NpcLook, public voice: { pitch: number; rate: number }, start: string, public layout: TownLayout, hm: HumanMesh) {
+    this.model = new NpcModel(look, hm);
+    this.height = look.height;
     this.node = start;
     const s = layout.spots[start];
     this.pos.set(s.x, 0.12, s.z);
@@ -64,17 +72,19 @@ export class Director {
   onGoal?: (id: string) => void;
   onKick?: (ball: PropBody) => void;
   heardConv = new Set<string>();
+  timeOfDay: 'day' | 'evening' | 'night' = 'day';
+  private lastReact = -1e9;
 
-  constructor(public layout: TownLayout, public phys: Physics, public pack: LanguagePack, public speech: SpeechSink, public cat: CatInfo, scene: THREE.Object3D) {
+  constructor(public layout: TownLayout, public phys: Physics, public pack: LanguagePack, public speech: SpeechSink, public cat: CatInfo, scene: THREE.Object3D, hm: HumanMesh) {
     const L = layout;
-    const add = (n: Npc) => { this.npcs.push(n); scene.add(n.model.root); return n; };
-    const barista = add(new Npc('barista', 'マスター · café owner', 'staff', { skin: '#f1cdb0', hair: '#3b2d28', hairStyle: 'short', top: '#f4f1ea', bottom: '#3d3a3f', apron: '#6a4a36', glasses: true, height: 1.72 }, { pitch: 0.85, rate: 0.9 }, 'cBarista', L));
-    const clerk = add(new Npc('clerk', 'てんいん · shop clerk', 'staff', { skin: '#f3d3b8', hair: '#1f1a1c', hairStyle: 'pony', top: '#e8f1f8', bottom: '#2f3b52', stripes: '#3b7bd6', height: 1.6 }, { pitch: 1.25, rate: 0.95 }, 'kClerk', L));
-    const yui = add(new Npc('yui', 'ゆい · Yui', 'customer', { skin: '#f6d6bf', hair: '#5a3a2a', hairStyle: 'bob', top: '#f5b6c9', bottom: '#f4efe4', skirt: true, height: 1.58, shoes: '#c97b5a' }, { pitch: 1.3, rate: 0.95 }, 'nW', L));
-    const kenji = add(new Npc('kenji', 'けんじ · Kenji', 'customer', { skin: '#e9c3a3', hair: '#1e1a1a', hairStyle: 'short', top: '#3c4a63', bottom: '#2f3a4f', height: 1.76, build: 1.08 }, { pitch: 0.8, rate: 0.95 }, 'nE', L));
-    const grandpa = add(new Npc('grandpa', 'おじいさん · grandpa', 'local', { skin: '#ecc7a8', hair: '#d8d4cc', hairStyle: 'bald', top: '#7a8a5a', bottom: '#5b5048', glasses: true, height: 1.62 }, { pitch: 0.7, rate: 0.82 }, 'pBench1', L));
-    const tourist = add(new Npc('tourist', 'りょこうしゃ · traveller', 'tourist', { skin: '#f2d2bd', hair: '#b8803e', hairStyle: 'cap', capColor: '#3aa36b', top: '#f2b134', bottom: '#4a5a6a', backpack: '#3b6aa8', height: 1.7 }, { pitch: 1.05, rate: 0.85 }, 'nE', L));
-    const kid = add(new Npc('kid', 'こども · kid', 'kid', { skin: '#f7d8c2', hair: '#2a1f1c', hairStyle: 'short', top: '#4f9de8', bottom: '#f2b134', height: 1.15, build: 0.9 }, { pitch: 1.7, rate: 1.05 }, 'pKid', L));
+    const add = (n: Npc, word: string) => { n.word = word; this.npcs.push(n); scene.add(n.model.root); return n; };
+    const barista = add(new Npc('barista', 'マスター · café owner', 'staff', { skin: '#f1cdb0', hair: '#3b2d28', hairStyle: 'short', top: '#f4f1ea', bottom: '#3d3a3f', apron: '#6a4a36', glasses: true, height: 1.72, longSleeves: true }, { pitch: 0.85, rate: 0.9 }, 'cBarista', L, hm), 'masutaa');
+    const clerk = add(new Npc('clerk', 'てんいん · shop clerk', 'staff', { skin: '#f3d3b8', hair: '#1f1a1c', hairStyle: 'pony', top: '#e8f1f8', bottom: '#2f3b52', stripes: '#3b7bd6', height: 1.6, longSleeves: true }, { pitch: 1.25, rate: 0.95 }, 'kClerk', L, hm), 'tenin');
+    const yui = add(new Npc('yui', 'ゆい · Yui', 'customer', { skin: '#f6d6bf', hair: '#5a3a2a', hairStyle: 'bob', top: '#f5b6c9', bottom: '#f4efe4', skirt: true, height: 1.58, shoes: '#c97b5a' }, { pitch: 1.3, rate: 0.95 }, 'nW', L, hm), 'oneesan');
+    const kenji = add(new Npc('kenji', 'けんじ · Kenji', 'customer', { skin: '#e9c3a3', hair: '#1e1a1a', hairStyle: 'short', top: '#3c4a63', bottom: '#2f3a4f', height: 1.76, build: 1.08, longSleeves: true, shoes: '#2a2224' }, { pitch: 0.8, rate: 0.95 }, 'nE', L, hm), 'sarariiman');
+    const grandpa = add(new Npc('grandpa', 'おじいさん · grandpa', 'local', { skin: '#ecc7a8', hair: '#d8d4cc', hairStyle: 'bald', top: '#7a8a5a', bottom: '#5b5048', glasses: true, height: 1.62, longSleeves: true }, { pitch: 0.7, rate: 0.82 }, 'pBench1', L, hm), 'ojiisan');
+    const tourist = add(new Npc('tourist', 'りょこうしゃ · traveller', 'tourist', { skin: '#f2d2bd', hair: '#b8803e', hairStyle: 'cap', capColor: '#3aa36b', top: '#f2b134', bottom: '#4a5a6a', backpack: '#3b6aa8', height: 1.7 }, { pitch: 1.05, rate: 0.85 }, 'nE', L, hm), 'ryokousha');
+    const kid = add(new Npc('kid', 'こども · kid', 'kid', { skin: '#f7d8c2', hair: '#2a1f1c', hairStyle: 'short', top: '#4f9de8', bottom: '#f2b134', height: 1.15, build: 0.95 }, { pitch: 1.7, rate: 1.05 }, 'pKid', L, hm), 'kodomo');
 
     barista.routine = this.staffRoutine(barista, 'cBarista');
     clerk.routine = this.staffRoutine(clerk, 'kClerk');
@@ -153,7 +163,7 @@ export class Director {
   private *sit(n: Npc, spot: string): Task {
     const s = this.layout.spots[spot];
     yield* this.face(n, s.yaw ?? 0);
-    n.model.seatY = (s.seat ?? 0.47) + 0.12;
+    n.model.seatY = s.seat ?? 0.47;
     n.mode = 'sit';
     yield* this.wait(0.5);
   }
@@ -182,11 +192,13 @@ export class Director {
     people.forEach((p) => (p.busy = true));
     for (const line of conv.lines) {
       const sp = roles[line.who];
+      // wait our turn so only one person talks on screen at a time
+      if (this.speech.near(sp)) while (!this.speech.floorFree(id)) yield;
       const others = people.filter((p) => p !== sp);
       if (others[0]) sp.model.lookAt = others[0].headWorld();
       for (const o of others) o.model.lookAt = sp.headWorld();
       if (line.gesture) sp.model.setGesture(line.gesture as Gesture);
-      const dur = this.speech.say(sp, line);
+      const dur = this.speech.say(sp, line, { owner: id });
       sp.model.talking = Math.min(dur, 2.2);
       yield* this.wait(dur);
     }
@@ -359,7 +371,7 @@ export class Director {
       if (tries > 12) continue;
       // kick it toward the middle of the park
       n.model.setGesture('kick');
-      if (Math.random() < 0.5) this.speech.say(n, pick(this.pack.reactions.kidBall));
+      if (Math.random() < 0.2) this.remark(n, pick(this.pack.reactions.kidBall), 14);
       yield* this.wait(0.25);
       const b3 = ball.body.translation();
       const aim = new THREE.Vector3(-1 + Math.random() * 10 - 4, 0, 12 + Math.random() * 8).sub(new THREE.Vector3(b3.x, 0, b3.z)).normalize();
@@ -388,6 +400,14 @@ export class Director {
     }
   }
 
+  /** A one-off remark, throttled so the town never chatters over itself. */
+  private remark(n: Npc, line: OneLiner, gap = 9) {
+    if (this.time - this.lastReact < gap) return false;
+    const shown = this.speech.say(n, line, { react: true }) > 0;
+    if (shown) this.lastReact = this.time;
+    return shown;
+  }
+
   /** Comment on what the cat is doing. */
   private react(n: Npc) {
     const cat = this.cat, now = this.time;
@@ -398,13 +418,13 @@ export class Director {
     if (n.id === 'barista' && cat.surface === 'cafeCounter' && d < 5 && n.ready('counter', now, 14)) {
       n.model.lookAt = cat.pos.clone();
       n.model.setGesture('point');
-      this.speech.say(n, pick(R.counterCafe));
+      this.remark(n, pick(R.counterCafe), 3);
       this.onGoal?.('counter');
       return;
     }
     if (n.id === 'clerk' && (cat.surface === 'konbiniCounter' || cat.surface === 'shelf' || cat.surface === 'cooler') && d < 7 && n.ready('shelf', now, 14)) {
       n.model.lookAt = cat.pos.clone();
-      this.speech.say(n, pick(R.shelf));
+      this.remark(n, pick(R.shelf), 3);
       if (cat.surface === 'konbiniCounter') this.onGoal?.('counter');
       return;
     }
@@ -412,23 +432,28 @@ export class Director {
     if (cat.sitting && cat.idleTime > 1.2 && d < 1.25 && n.mode !== 'walk' && n.ready('pet', now, 18)) {
       if (n.mode === 'idle') n.petting = 3.2;
       n.model.lookAt = cat.pos.clone();
-      this.speech.say(n, pick(R.pet));
+      this.remark(n, pick(R.pet), 2);
       this.onGoal?.('petted');
       (this as any).onPet?.(n);
       return;
     }
     if (cat.rolling && d < 4.5 && n.ready('roll', now, 25)) {
       n.model.lookAt = cat.pos.clone();
-      this.speech.say(n, pick(R.roll));
+      this.remark(n, pick(R.roll));
       return;
     }
     if (cat.speed > 3 && d < 3 && n.ready('fast', now, 30)) {
-      this.speech.say(n, pick(R.fast));
+      this.remark(n, pick(R.fast));
       return;
     }
-    if (d < 2.3 && n.ready('see', now, 45)) {
+    if (cat.pose === 'sleep' && d < 3 && n.ready('sleepy', now, 60)) {
+      this.remark(n, pick(R.sleepy));
+      return;
+    }
+    if (d < 2.3 && n.ready('see', now, 90)) {
       n.model.lookAt = cat.pos.clone();
-      this.speech.say(n, pick(R.seeCat));
+      const hello = R['hello_' + this.timeOfDay];
+      this.remark(n, pick(Math.random() < 0.6 && hello ? hello : R.seeCat));
       setTimeout(() => { if (!n.busy) n.model.lookAt = null; }, 2500);
     }
   }
@@ -438,7 +463,7 @@ export class Director {
     const near = this.nearest(3.8);
     if (near && near.ready('meow', this.time, 8)) {
       near.model.lookAt = this.cat.pos.clone();
-      this.speech.say(near, pick(this.pack.reactions.meow));
+      this.remark(near, pick(this.pack.reactions.meow), 3);
     }
   }
 
@@ -454,23 +479,22 @@ export class Director {
       words: [word.id, ...(tpl.words ?? [])],
     };
     near.model.lookAt = this.cat.pos.clone();
-    this.speech.say(near, line);
-    return true;
+    return this.remark(near, line, 2);
   }
 
   pigeonsFled() {
     const g = this.get('grandpa');
-    if (g.pos.distanceTo(this.cat.pos) < 12 && g.ready('pigeons', this.time, 40)) this.speech.say(g, pick(this.pack.reactions.pigeons));
+    if (g.pos.distanceTo(this.cat.pos) < 12 && g.ready('pigeons', this.time, 40)) this.remark(g, pick(this.pack.reactions.pigeons));
   }
 
   ballTaken() {
     const k = this.get('kid');
-    if (k.pos.distanceTo(this.cat.pos) < 8 && k.ready('ball', this.time, 20)) this.speech.say(k, pick(this.pack.reactions.ballTaken));
+    if (k.pos.distanceTo(this.cat.pos) < 8 && k.ready('ball', this.time, 20)) this.remark(k, pick(this.pack.reactions.ballTaken), 4);
   }
 
   greetAtDoor() {
     const c = this.get('clerk');
-    if (!c.busy && c.ready('greet', this.time, 18)) this.speech.say(c, pick(this.pack.reactions.greet));
+    if (!c.busy && c.ready('greet', this.time, 25)) this.remark(c, pick(this.pack.reactions.greet), 4);
   }
 
   nearest(maxD: number, includeBusy = false) {

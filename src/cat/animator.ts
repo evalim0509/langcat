@@ -3,7 +3,7 @@ import { BONES, TAIL_SEGMENTS } from './anatomy';
 import type { CatRig } from './catRig';
 import { num } from './params';
 
-export type PoseName = 'edit' | 'idle' | 'walk' | 'sit' | 'loaf' | 'stretch' | 'happy' | 'run' | 'air' | 'roll';
+export type PoseName = 'edit' | 'idle' | 'walk' | 'sit' | 'loaf' | 'stretch' | 'happy' | 'run' | 'air' | 'roll' | 'sleep';
 export type ActionName = 'meow' | 'twitch' | 'purr' | 'shake' | 'swat';
 
 type Euler3 = [number, number, number];
@@ -163,28 +163,52 @@ export class Animator {
         break;
       }
       case 'run': {
-        // bounding gallop: back legs together, front legs together, spine flexing
+        // trot: diagonal pairs alternate (front-left with back-right), one leg forward, one back
         const w = this.walkPhase * Math.PI * 2;
-        const sb = Math.sin(w), sf = Math.sin(w + Math.PI * 0.85);
-        for (const s of ['L', 'R']) {
-          const o = s === 'L' ? 0.12 : 0;
-          set('backThigh' + s, Math.sin(w + o) * 0.95 - 0.1);
-          set('backShin' + s, -Math.max(0, -Math.cos(w + o)) * 0.7);
-          set('backFoot' + s, Math.max(0, Math.cos(w + o)) * 0.9);
-          set('frontUpper' + s, Math.sin(w + Math.PI * 0.85 + o) * 1.0);
-          set('frontLower' + s, Math.max(0, Math.cos(w + Math.PI * 0.85 + o)) * 1.1);
-          set('frontPaw' + s, Math.max(0, Math.cos(w + Math.PI * 0.85 + o)) * 0.8);
+        const legs: [string, number, boolean][] = [['L', 0, true], ['R', Math.PI, false], ['R', Math.PI, true], ['L', 0, false]];
+        for (const [s, off, front] of legs) {
+          const ph = w + off;
+          const swing = Math.sin(ph); // + = leg reaching back
+          const lift = Math.max(0, Math.cos(ph)); // paw in the air while moving forward
+          if (front) {
+            set('frontUpper' + s, swing * 0.7 - 0.05);
+            set('frontLower' + s, lift * 1.0);
+            set('frontPaw' + s, lift * 0.9);
+          } else {
+            set('backThigh' + s, swing * 0.65);
+            set('backShin' + s, -lift * 0.6);
+            set('backFoot' + s, lift * 0.85);
+          }
         }
-        set('pelvis', sb * 0.16);
-        set('spine', -sb * 0.1);
-        set('chest', sf * 0.12);
-        set('neck', -sf * 0.08);
-        set('head', 0.15 - sb * 0.1);
-        lift = 0.03 + Math.max(0, Math.sin(w + Math.PI * 0.4)) * 0.06;
-        for (let i = 0; i < TAIL_SEGMENTS; i++) set('tail' + i, i === 0 ? 0.45 + sb * 0.1 : 0.04 + Math.sin(w - i * 0.6) * 0.06, Math.sin(w * 0.5 - i * 0.5) * 0.05);
-        set('earL', 0.35, 0, -0.15);
-        set('earR', 0.35, 0, 0.15);
+        const bob = Math.abs(Math.sin(w));
+        set('pelvis', 0, Math.sin(w) * 0.04, 0);
+        set('chest', 0, -Math.sin(w) * 0.05, 0);
+        set('head', 0.12 - bob * 0.03);
+        lift = 0.012 + bob * 0.022;
+        for (let i = 0; i < TAIL_SEGMENTS; i++) set('tail' + i, i === 0 ? 0.5 + mood * 0.4 : 0.05 + Math.sin(w * 0.5 - i * 0.6) * 0.04, Math.sin(w * 0.5 - i * 0.5) * 0.06);
+        set('earL', 0.15, 0, -0.06);
+        set('earR', 0.15, 0, 0.06);
         break;
+      }
+      case 'sleep': {
+        // curled up on its side, eyes shut, tail wrapped round
+        const br = Math.sin(t * 1.6) * 0.02;
+        set('root', 0, 0, 1.5);
+        set('spine', 0.1, 0.18, 0);
+        set('chest', 0.12 + br, 0.25, 0);
+        set('neck', 0.35, 0.3, 0);
+        set('head', 0.25, 0.25, 0.1);
+        for (const s of ['L', 'R']) {
+          set('frontUpper' + s, -0.75);
+          set('frontLower' + s, 1.25);
+          set('frontPaw' + s, 0.6);
+          set('backThigh' + s, -0.7);
+          set('backShin' + s, 1.5);
+          set('backFoot' + s, -0.4);
+        }
+        for (let i = 0; i < TAIL_SEGMENTS; i++) set('tail' + i, 0.05, i === 0 ? 0.4 : 0.28, 0);
+        lift = -0.36;
+        return { rot, lift, pivot: 0.48 };
       }
       case 'air': {
         const up = Math.max(-1, Math.min(1, this.vy / 3));
@@ -250,7 +274,7 @@ export class Animator {
     const energy = num(p, 'energy');
     this.time += dt;
     const t = this.time;
-    if (this.pose === 'walk' || this.pose === 'run') this.walkPhase = (this.walkPhase + dt * (this.phaseRate ?? 0.75 + energy * 0.6)) % 1;
+    if (this.pose === 'walk' || this.pose === 'run') this.walkPhase = (this.walkPhase + dt * (this.phaseRate ?? (this.pose === 'run' ? 2.2 : 0.75 + energy * 0.6))) % 1;
 
     const pose = this.basePose(t);
 
@@ -277,7 +301,7 @@ export class Animator {
     // head tracking (curiosity)
     const curiosity = num(p, 'curiosity');
     let lx = 0, ly = 0;
-    if (this.lookTarget && !editing && this.pose !== 'loaf') {
+    if (this.lookTarget && !editing && this.pose !== 'loaf' && this.pose !== 'sleep' && this.pose !== 'roll') {
       const head = rig.boneByName['head'];
       const chest = rig.boneByName['chest'];
       chest.updateWorldMatrix(true, false);
@@ -289,7 +313,7 @@ export class Animator {
       const pitch = -Math.atan2(d.y - 0.05, Math.hypot(d.x, d.z));
       lx = THREE.MathUtils.clamp(yaw, -1.0, 1.0) * curiosity * this.lookWeight;
       ly = THREE.MathUtils.clamp(pitch, -0.55, 0.45) * curiosity * this.lookWeight;
-    } else if (!editing) {
+    } else if (!editing && this.pose !== 'sleep') {
       lx = Math.sin(t * 0.37) * 0.25 + Math.sin(t * 0.11) * 0.2;
       ly = Math.sin(t * 0.29) * 0.06;
     }
@@ -355,7 +379,7 @@ export class Animator {
       blink = Math.sin(Math.min(1, this.blinkT / 0.16) * Math.PI);
       if (this.blinkT > 0.16) this.blinkT = -1;
     }
-    rig.parts.blink = blink;
+    rig.parts.blink = this.pose === 'sleep' ? 1 : blink;
     rig.parts.squint += ((squint) - rig.parts.squint) * Math.min(1, dt * 10);
     rig.parts.animate(num(p, 'eyeOpen'));
     const mo = rig.parts.mouthOpen;
