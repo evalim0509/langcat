@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { LanguagePack, Line, OneLiner } from '../lang/types';
 import { h } from '../ui/dom';
+import { audio } from './audio';
 
 export interface Speaker {
   id: string;
@@ -105,6 +106,8 @@ export class Speech {
       if (this.voice) u.voice = this.voice;
       u.pitch = who.voice.pitch;
       u.rate = 0.85 * who.voice.rate;
+      u.volume = audio.voiceVolume;
+      if (u.volume <= 0) return;
       speechSynthesis.cancel();
       speechSynthesis.speak(u);
     } catch { /* speech unavailable */ }

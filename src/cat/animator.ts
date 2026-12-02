@@ -3,7 +3,7 @@ import { BONES, TAIL_SEGMENTS } from './anatomy';
 import type { CatRig } from './catRig';
 import { num } from './params';
 
-export type PoseName = 'edit' | 'idle' | 'walk' | 'sit' | 'loaf' | 'stretch' | 'happy' | 'run' | 'air' | 'roll' | 'sleep';
+export type PoseName = 'edit' | 'idle' | 'walk' | 'sit' | 'loaf' | 'stretch' | 'happy' | 'run' | 'air' | 'roll' | 'sleep' | 'crouch';
 export type ActionName = 'meow' | 'twitch' | 'purr' | 'shake' | 'swat';
 
 type Euler3 = [number, number, number];
@@ -35,6 +35,12 @@ export class Animator {
   /** turning rate (rad/s) for a little spine bend */
   turnRate = 0;
   private pivot = 0;
+  /** a controller can drive the gait phase (0..1) so body sway matches the paws */
+  externalPhase: number | null = null;
+  /** -1 startled .. 0 neutral .. 1 happy; null = use the studio's tail mood */
+  mood: number | null = null;
+  /** 0 = trot, 1 = gallop (for the run pose's body motion) */
+  gallop = 0;
   private e = new THREE.Euler();
   private q = new THREE.Quaternion();
   private tmpV = new THREE.Vector3();
@@ -64,7 +70,8 @@ export class Animator {
 
   private basePose(t: number): Pose {
     const p = this.rig.params;
-    const mood = num(p, 'tailMood');
+    const mood = this.mood === null ? num(p, 'tailMood') : Math.max(0, this.mood);
+    const startled = this.mood !== null && this.mood < -0.3;
     const energy = num(p, 'energy');
     const rot: Record<string, Euler3> = {};
     const set = (b: string, x: number, y = 0, z = 0) => (rot[b] = [x, y, z]);
@@ -83,8 +90,8 @@ export class Animator {
         break;
       }
       case 'idle': {
-        const tb = 0.35 + mood * 1.05;
-        tailCurve(tb, 0.05 + mood * 0.08, 0.06 + energy * 0.08, 1.4 + energy * 1.6);
+        const tb = startled ? 0.12 : 0.35 + mood * 1.05;
+        tailCurve(tb, 0.05 + mood * 0.08, startled ? 0.2 : 0.06 + energy * 0.08, startled ? 8 : 1.4 + energy * 1.6);
         set('head', 0.05);
         break;
       }
@@ -96,33 +103,42 @@ export class Animator {
         break;
       }
       case 'walk': {
-        const ph = this.walkPhase;
-        const legs: [string, number, boolean][] = [
-          ['L', 0.0, false], ['L', 0.25, true], ['R', 0.5, false], ['R', 0.75, true],
-        ];
+        // body motion of a real cat walk (the paws themselves are placed by IK in town):
+        // gentle hip sway, shoulders rolling, head held level and steady
+        const w = this.walkPhase * Math.PI * 2;
+        const legs: [string, number, boolean][] = [['L', 0.0, false], ['L', 0.25, true], ['R', 0.5, false], ['R', 0.75, true]];
         for (const [side, off, front] of legs) {
-          const u = (ph + off) % 1;
-          const swing = u > 0.6; // last 40% of the cycle the paw is in the air
-          const sw = swing ? (u - 0.6) / 0.4 : 0;
-          // stance: sweep forward->back ; swing: back->forward with lift
-          const a = swing ? 0.32 - Math.sin(sw * Math.PI * 0.5) * 0.64 * (1 - 0.0) - 0.0 : -0.32 + (u / 0.6) * 0.64;
-          const liftK = swing ? Math.sin(sw * Math.PI) : 0;
-          if (front) {
-            set('frontUpper' + side, a * 0.85 - 0.02);
-            set('frontLower' + side, liftK * 0.75);
-            set('frontPaw' + side, liftK * 0.9 + (swing ? 0 : Math.max(0, u - 0.45) * 0.8));
-          } else {
-            set('backThigh' + side, a * 0.8);
-            set('backShin' + side, -liftK * 0.55);
-            set('backFoot' + side, liftK * 0.95 + (swing ? 0 : Math.max(0, u - 0.45) * 0.5));
-          }
+          const u = (this.walkPhase - off + 1) % 1;
+          const stance = u < 0.62;
+          const s = stance ? u / 0.62 : (u - 0.62) / 0.38;
+          const a = stance ? -0.28 + s * 0.56 : 0.28 - (s * s * (3 - 2 * s)) * 0.56;
+          const liftK = stance ? 0 : Math.sin(s * Math.PI);
+          if (front) { set('frontUpper' + side, a * 0.85); set('frontLower' + side, liftK * 0.7); set('frontPaw' + side, liftK * 0.8); }
+          else { set('backThigh' + side, a * 0.75); set('backShin' + side, -liftK * 0.5); set('backFoot' + side, liftK * 0.8); }
         }
-        const bob = Math.sin(ph * Math.PI * 4);
-        lift = -0.004 + bob * 0.006;
-        set('pelvis', 0, Math.sin(ph * Math.PI * 2) * 0.05, Math.sin(ph * Math.PI * 2) * 0.03);
-        set('chest', 0, -Math.sin(ph * Math.PI * 2) * 0.06, -Math.sin(ph * Math.PI * 2) * 0.03);
-        set('head', 0.1 + bob * 0.02, Math.sin(ph * Math.PI * 2) * 0.03);
-        tailCurve(0.55 + mood * 0.7, 0.08, 0.1, Math.PI * 2 * 0.9);
+        const sway = Math.sin(w);
+        lift = -0.006 + Math.abs(Math.sin(w * 2)) * 0.004;
+        set('pelvis', 0, sway * 0.045, sway * 0.03);
+        set('spine', 0, -sway * 0.02, 0);
+        set('chest', 0, -sway * 0.04, -Math.sin(w + 1.57) * 0.025);
+        set('neck', 0.02, sway * 0.02, 0);
+        set('head', 0.06, -sway * 0.025, 0);
+        if (startled) tailCurve(0.12, 0.01, 0.22, 9);
+        else tailCurve(0.3 + mood * 1.05, mood > 0.55 ? 0.13 : 0.04, 0.05 + 0.04 * (1 - mood), Math.PI * 2 * 0.5);
+        break;
+      }
+      case 'crouch': {
+        // gathering for a jump, or absorbing a landing
+        set('pelvis', 0.12);
+        set('chest', -0.06);
+        set('head', 0.1);
+        for (const s of ['L', 'R']) {
+          set('frontUpper' + s, -0.35); set('frontLower' + s, 0.75); set('frontPaw' + s, -0.25);
+          set('backThigh' + s, -0.55); set('backShin' + s, 0.75); set('backFoot' + s, -0.2);
+        }
+        set('earL', -0.15, 0, 0); set('earR', -0.15, 0, 0);
+        tailCurve(0.15, 0.02, 0.06, 6);
+        lift = -0.07;
         break;
       }
       case 'sit': {
@@ -181,11 +197,14 @@ export class Animator {
           }
         }
         const bob = Math.abs(Math.sin(w));
-        set('pelvis', 0, Math.sin(w) * 0.04, 0);
-        set('chest', 0, -Math.sin(w) * 0.05, 0);
-        set('head', 0.12 - bob * 0.03);
-        lift = 0.012 + bob * 0.022;
-        for (let i = 0; i < TAIL_SEGMENTS; i++) set('tail' + i, i === 0 ? 0.5 + mood * 0.4 : 0.05 + Math.sin(w * 0.5 - i * 0.6) * 0.04, Math.sin(w * 0.5 - i * 0.5) * 0.06);
+        const g = this.gallop;
+        // gallop: the back bunches and stretches; trot: small diagonal sway
+        set('pelvis', Math.sin(w) * 0.16 * g, Math.sin(w) * 0.04 * (1 - g), 0);
+        set('spine', -Math.sin(w) * 0.1 * g);
+        set('chest', Math.sin(w + Math.PI) * 0.12 * g, -Math.sin(w) * 0.05 * (1 - g), 0);
+        set('head', 0.12 - bob * 0.02 + Math.sin(w) * 0.08 * g);
+        lift = 0.008 + bob * 0.012 * (1 - g) + Math.max(0, Math.sin(w + 1.0)) * 0.035 * g;
+        for (let i = 0; i < TAIL_SEGMENTS; i++) set('tail' + i, i === 0 ? (startled ? 0.15 : 0.4 + mood * 0.35) : 0.04 + Math.sin(w * 0.5 - i * 0.6) * 0.03, Math.sin(w * 0.5 - i * 0.5) * 0.05);
         set('earL', 0.15, 0, -0.06);
         set('earR', 0.15, 0, 0.06);
         break;
@@ -274,7 +293,8 @@ export class Animator {
     const energy = num(p, 'energy');
     this.time += dt;
     const t = this.time;
-    if (this.pose === 'walk' || this.pose === 'run') this.walkPhase = (this.walkPhase + dt * (this.phaseRate ?? (this.pose === 'run' ? 2.2 : 0.75 + energy * 0.6))) % 1;
+    if (this.externalPhase !== null) this.walkPhase = this.externalPhase;
+    else if (this.pose === 'walk' || this.pose === 'run') this.walkPhase = (this.walkPhase + dt * (this.phaseRate ?? (this.pose === 'run' ? 2.2 : 0.75 + energy * 0.6))) % 1;
 
     const pose = this.basePose(t);
 

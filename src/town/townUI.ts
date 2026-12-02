@@ -4,6 +4,7 @@ import { clear, h, icon } from '../ui/dom';
 import type { Speech } from './speech';
 import type { WordBook } from './wordbook';
 import { pop } from './sfx';
+import { audio } from './audio';
 import type { TOD } from './timeOfDay';
 
 const TOD_LABEL: Record<TOD, [string, string]> = { day: ['ひる', 'Day'], evening: ['ゆうがた', 'Evening'], night: ['よる', 'Night'] };
@@ -36,9 +37,12 @@ export class TownUI {
   private todBtn: HTMLButtonElement;
   private queue: HTMLElement[] = [];
   private showing: HTMLElement | null = null;
+  private vignette: HTMLElement;
+  private vigShown = -1;
 
   constructor(root: HTMLElement, private pack: LanguagePack, private book: WordBook, private speech: Speech, private camera: THREE.Camera) {
     this.labelLayer = h('div', { class: 'tlayer' });
+    this.vignette = h('div', { class: 'comfort-vignette' });
     this.bubbleLayer = h('div', { class: 'tlayer' });
     this.banner = h('div', { class: 'place-banner' });
     this.wordBtn = h('button', { class: 'hud-pill glass', onclick: () => this.wordSheet() });
@@ -51,7 +55,7 @@ export class TownUI {
       this.goalBtn,
       this.wordBtn,
     );
-    this.el = h('div', { class: 'town-ui' }, this.labelLayer, this.bubbleLayer, top, this.banner);
+    this.el = h('div', { class: 'town-ui' }, this.vignette, this.labelLayer, this.bubbleLayer, top, this.banner);
     root.appendChild(this.el);
     this.refresh();
   }
@@ -126,6 +130,14 @@ export class TownUI {
       h('b', null, w.text), h('span', null, `${w.romaji} · ${w.en}`), extra ? h('em', null, extra) : null);
     this.labelLayer.appendChild(el);
     this.labels.push({ el, pos: pos.clone(), until: performance.now() + ms });
+  }
+
+  /** Soft dark edges while moving or turning: steadies the eyes (0..1). */
+  setVignette(v: number) {
+    const q = Math.round(v * 50) / 50;
+    if (q === this.vigShown) return;
+    this.vigShown = q;
+    this.vignette.style.opacity = String(q);
   }
 
   /** Small speech-bubble over the cat ("にゃー"). */
@@ -208,6 +220,7 @@ export class TownUI {
         sw('English', 'Show translations', s.english, (v) => (s.english = v)),
         sw('Voices', this.speech.canSpeak ? 'People speak Japanese out loud' : 'Not supported in this browser', s.voice, (v) => (s.voice = v)),
       ),
+      h('div', { class: 'sec' }, h('div', { class: 'sec-h' }, h('h3', null, 'Sound', h('small', null, 'おと'))), this.volumes()),
       h('div', { class: 'sec' }, h('div', { class: 'sec-h' }, h('h3', null, 'Time of day', h('small', null, 'じかん'))), this.timeSeg()),
       h('div', { class: 'sec' }, h('div', { class: 'sec-h' }, h('h3', null, 'Town', h('small', null, 'まち'))),
         h('div', { class: 'town-pick' },
@@ -216,6 +229,36 @@ export class TownUI {
         )),
     );
     this.sheet('メニュー', 'Menu', body);
+  }
+
+  private volumes() {
+    audio.unlock();
+    const v = audio.vol;
+    const row = (label: string, ja: string, key: 'music' | 'sfx' | 'voice', test: () => void) => {
+      const r = h('input', { type: 'range', min: '0', max: '100', step: '1', value: String(Math.round(v[key] * 100)), 'aria-label': label + ' volume' }) as HTMLInputElement;
+      let last = 0;
+      r.style.setProperty('--p', r.value + '%');
+      r.addEventListener('input', () => {
+        v[key] = Number(r.value) / 100;
+        r.style.setProperty('--p', r.value + '%');
+        audio.applyVolumes();
+        const now = performance.now();
+        if (now - last > 350) { last = now; test(); }
+      });
+      return h('label', { class: 'vol-row' }, h('div', null, h('b', null, label), h('small', null, ja)), r);
+    };
+    const mute = h('button', { class: 'switch', role: 'switch', 'aria-checked': String(!v.muted), 'aria-label': 'Sound on' });
+    mute.addEventListener('click', () => {
+      v.muted = !v.muted;
+      mute.setAttribute('aria-checked', String(!v.muted));
+      audio.applyVolumes();
+    });
+    return h('div', null,
+      h('div', { class: 'toggle-row' }, h('div', null, h('b', null, 'Sound'), h('div', { class: 'tiny muted' }, 'Music, town sounds and voices')), mute),
+      row('Music', 'おんがく', 'music', () => {}),
+      row('Sounds', 'こうかおん', 'sfx', () => pop()),
+      row('Voices', 'こえ', 'voice', () => this.speech.speak('こんにちは', { voice: { pitch: 1, rate: 1 } }, true)),
+    );
   }
 
   private timeSeg() {
@@ -236,20 +279,19 @@ export class TownUI {
       h('p', { class: 'lead' }, 'You are a cat in a small Japanese town. Wander into the café, the convenience store and the park. Listen to people talk, and knock things over to hear what they are called.'),
       touch
         ? h('ul', null,
-          h('li', null, h('b', null, 'Walk: '), 'drag on the left side. A small push is a slow stroll.'),
-          h('li', null, h('b', null, 'はしる Run: '), 'tap to switch running on or off'),
-          h('li', null, h('b', null, 'Look around: '), 'drag on the right side, pinch to zoom'),
+          h('li', null, h('b', null, 'Walk: '), 'use the stick in the bottom-left corner. Up walks forward, left and right turn, down turns around.'),
+          h('li', null, h('b', null, 'Look around: '), 'drag anywhere else. The camera glides back behind your cat when you let go. Pinch to zoom.'),
           h('li', null, h('b', null, 'ジャンプ Jump: '), 'when a paw mark appears, the cat leaps right there'),
           h('li', null, h('b', null, 'パンチ Swat: '), 'hits whatever the little arrow points at'),
-          h('li', null, h('b', null, 'ポーズ: '), 'sit, loaf, lie down, stretch, roll'),
+          h('li', null, h('b', null, '••• More: '), 'run on/off, meow, sit, loaf, lie down, stretch, roll'),
           h('li', null, h('b', null, 'Tap anything '), 'to hear what it is called'))
         : h('ul', null,
-          h('li', null, h('b', null, 'Walk: '), 'WASD or arrow keys, hold Shift to run'),
+          h('li', null, h('b', null, 'Walk: '), 'W / ↑ forward, A D / ← → turn, S / ↓ turn around. Hold Shift to run.'),
           h('li', null, h('b', null, 'Look around: '), 'drag with the mouse, scroll to zoom'),
           h('li', null, h('b', null, 'Space '), 'jump to the paw mark · ', h('b', null, 'F '), 'swat · ', h('b', null, 'M '), 'meow'),
           h('li', null, h('b', null, '1–5 '), 'sit, loaf, lie down, stretch, roll'),
           h('li', null, h('b', null, 'Click anything '), 'to hear what it is called')),
-      h('p', { class: 'lead' }, 'Sit still next to someone and they might pet you. The sun button changes day, evening and night.'),
+      h('p', { class: 'lead' }, 'Sit still next to someone and they might pet you. The sun button changes day, evening and night. Sound and volume are in the menu.'),
       h('button', { class: 'pill primary', style: { width: '100%', marginTop: '8px' }, onclick: () => { this.closeSheets(); this.onPause?.(false); } }, 'いってきます！ Let’s go'),
     );
     this.sheet('ようこそ！', `Welcome to ${this.pack.townNameEn}`, body);

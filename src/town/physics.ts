@@ -25,6 +25,7 @@ export class Physics implements PhysicsLike {
   props: PropBody[] = [];
   tags = new Map<number, string>();
   private acc = 0;
+  get alpha() { return this.acc / this.step; }
   readonly step = 1 / 60;
   private charCollider: RAPIER.Collider | null = null;
 
@@ -132,6 +133,7 @@ export class Physics implements PhysicsLike {
       teleport(p: Vec) {
         body.setTranslation(p, true);
         body.setNextKinematicTranslation(p);
+        world.propagateModifiedBodyPositionsToColliders();
       },
       position() {
         return body.translation();

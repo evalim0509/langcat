@@ -26,6 +26,49 @@ const smooth = (a: number, b: number, x: number) => {
   return t * t * (3 - 2 * t);
 };
 
+/** Shared uniforms: anything between the camera and the cat turns see-through. */
+export const CUT = {
+  uCutCam: { value: new THREE.Vector3() },
+  uCutCat: { value: new THREE.Vector3(0, -100, 0) },
+  uCutFloor: { value: -100 },
+  uCutOn: { value: 0 },
+};
+
+export function withCutout<T extends THREE.Material>(m: T): T {
+  const prev = m.onBeforeCompile;
+  m.onBeforeCompile = (sh, r) => {
+    prev?.call(m, sh, r);
+    Object.assign(sh.uniforms, CUT);
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vLcW;')
+      .replace('#include <project_vertex>', `#include <project_vertex>
+      #ifdef USE_INSTANCING
+        vLcW = (modelMatrix * instanceMatrix * vec4(transformed, 1.0)).xyz;
+      #else
+        vLcW = (modelMatrix * vec4(transformed, 1.0)).xyz;
+      #endif`);
+    sh.fragmentShader = sh.fragmentShader
+      .replace('#include <common>', `#include <common>
+      uniform vec3 uCutCam; uniform vec3 uCutCat; uniform float uCutFloor; uniform float uCutOn; varying vec3 vLcW;`)
+      .replace('#include <clipping_planes_fragment>', `#include <clipping_planes_fragment>
+      if (uCutOn > 0.5) {
+        vec3 lcD = uCutCat - uCutCam; float lcL = length(lcD); vec3 lcDir = lcD / max(lcL, 1e-4);
+        vec3 lcP = vLcW - uCutCam; float lcT = dot(lcP, lcDir);
+        if (lcT > 0.02 && lcT < lcL - 0.22 && vLcW.y > uCutFloor) {
+          float lcDist = length(lcP - lcDir * lcT);
+          float lcR = mix(0.32, 0.7, clamp(lcT / lcL, 0.0, 1.0));
+          // fully open in the middle, a soft dithered rim at the edge
+          float lcK = 1.0 - smoothstep(lcR * 0.78, lcR, lcDist);
+          float lcN = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
+          if (lcN < lcK) discard;
+        }
+      }`);
+  };
+  const key = m.customProgramCacheKey?.bind(m);
+  m.customProgramCacheKey = () => (key ? key() : '') + '|lc-cut';
+  return m;
+}
+
 const matCache = new Map<string, THREE.Material>();
 export function toon(color: string | number, opts: { map?: THREE.Texture; transparent?: boolean; opacity?: number; emissive?: string; side?: THREE.Side } = {}) {
   const key = `${color}|${opts.map?.uuid ?? ''}|${opts.opacity ?? 1}|${opts.emissive ?? ''}|${opts.side ?? 0}`;
@@ -38,7 +81,7 @@ export function toon(color: string | number, opts: { map?: THREE.Texture; transp
       mm.depthWrite = false;
     }
     if (opts.emissive) mm.emissive.set(opts.emissive);
-    m = mm;
+    m = withCutout(mm);
     matCache.set(key, m);
   }
   return m;

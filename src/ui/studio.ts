@@ -8,6 +8,8 @@ import {
   col, num, NumParam, ParamGroup,
 } from '../cat/params';
 import { clear, h, icon } from './dom';
+import { audio } from '../town/audio';
+import { meow } from '../town/sfx';
 
 export type TabId = 'shape' | 'paint' | 'fur' | 'eyes' | 'face' | 'pose';
 
@@ -697,34 +699,8 @@ function coatPreview(kind: CoatKind, c: string) {
   }
 }
 
-let audio: AudioContext | null = null;
-/** A tiny synthesized "nyā": a formant-filtered pitch glide. */
+/** A tiny synthesized "nyā" (shared with the town's audio engine). */
 export function meowSound() {
-  try {
-    audio = audio ?? new AudioContext();
-    const ctx = audio;
-    const t = ctx.currentTime;
-    const o = ctx.createOscillator();
-    o.type = 'sawtooth';
-    o.frequency.setValueAtTime(520, t);
-    o.frequency.linearRampToValueAtTime(820, t + 0.18);
-    o.frequency.linearRampToValueAtTime(700, t + 0.42);
-    o.frequency.linearRampToValueAtTime(460, t + 0.7);
-    const f1 = ctx.createBiquadFilter();
-    f1.type = 'bandpass';
-    f1.Q.value = 6;
-    f1.frequency.setValueAtTime(900, t);
-    f1.frequency.linearRampToValueAtTime(1500, t + 0.2);
-    f1.frequency.linearRampToValueAtTime(1100, t + 0.7);
-    const g = ctx.createGain();
-    g.gain.setValueAtTime(0.0001, t);
-    g.gain.exponentialRampToValueAtTime(0.35, t + 0.06);
-    g.gain.setValueAtTime(0.3, t + 0.45);
-    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.75);
-    o.connect(f1).connect(g).connect(ctx.destination);
-    o.start(t);
-    o.stop(t + 0.8);
-  } catch {
-    /* audio unavailable */
-  }
+  audio.unlock();
+  meow();
 }

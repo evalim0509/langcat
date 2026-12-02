@@ -48,6 +48,7 @@ export class LitePhysics implements PhysicsLike {
   private stamp = 0;
   private seen: number[] = [];
   private acc = 0;
+  get alpha() { return this.acc / this.step; }
   private readonly step = 1 / 60;
   private bodies = new Map<number, { b: LiteBody; p: PropBody }>();
   private tmp = new THREE.Vector3();

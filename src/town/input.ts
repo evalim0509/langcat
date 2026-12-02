@@ -28,9 +28,13 @@ export class TownInput {
   el: HTMLElement;
   private base: HTMLElement;
   private knob: HTMLElement;
-  private runBtn: HTMLButtonElement;
+  private runChip: HTMLButtonElement;
+  private runBadge: HTMLElement;
   private tray: HTMLElement;
   enabled = true;
+  /** true while a finger is looking around (camera waits before gliding back) */
+  looking = false;
+  lookEnded = -1e9;
   onPoseMenu?: (open: boolean) => void;
 
   get run() {
@@ -38,7 +42,9 @@ export class TownInput {
   }
 
   constructor(private surface: HTMLElement, root: HTMLElement) {
-    this.base = h('div', { class: 'joy', hidden: true }, (this.knob = h('div', { class: 'joy-knob' })));
+    // a fixed, always-visible joystick in the bottom-left corner
+    this.base = h('div', { class: 'joy fixed' }, (this.knob = h('div', { class: 'joy-knob' })));
+    this.runBadge = h('div', { class: 'run-badge', hidden: true }, 'はしる ON');
     const btn = (label: string, en: string, cls: string, onDown: () => void) => {
       const b = h('button', { class: 'act-btn ' + cls, 'aria-label': en }, h('b', null, label), h('span', null, en)) as HTMLButtonElement;
       b.addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); onDown(); b.classList.add('down'); });
@@ -48,22 +54,26 @@ export class TownInput {
       b.addEventListener('pointerleave', up);
       return b;
     };
-    this.runBtn = btn('はしる', 'Run', 'run', () => this.setRun(!this.runToggle));
-    this.runBtn.setAttribute('aria-pressed', 'false');
     this.tray = h('div', { class: 'pose-tray', hidden: true });
+    const chip = (ja: string, en: string, cls: string, fn: () => void) => {
+      const b = h('button', { class: 'pose-chip ' + cls }, h('b', null, ja), h('span', null, en)) as HTMLButtonElement;
+      b.addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); fn(); });
+      return b;
+    };
+    this.runChip = chip('はしる', 'Run: off', 'run', () => { this.setRun(!this.runToggle); });
+    this.tray.append(this.runChip, chip('にゃー', 'Meow', 'meow', () => { this.pressed.add('meow'); this.showTray(false); }));
     for (const p of POSE_BUTTONS) {
       const b = h('button', { class: 'pose-chip', 'data-pose': p.pose }, h('b', null, p.ja), h('span', null, p.en));
       b.addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); this.poseReq = p.pose; this.showTray(false); });
       this.tray.append(b);
     }
-    const poseBtn = btn('ポーズ', 'Poses', 'pose', () => this.showTray(this.tray.hidden));
+    const moreBtn = btn('•••', 'More', 'more', () => this.showTray(this.tray.hidden));
     this.el = h('div', { class: 'town-input' },
       this.base,
+      this.runBadge,
       this.tray,
-      h('div', { class: 'act-pad' },
-        poseBtn,
-        this.runBtn,
-        btn('にゃー', 'Meow', 'meow', () => this.pressed.add('meow')),
+      h('div', { class: 'act-pad lean' },
+        moreBtn,
         btn('パンチ', 'Swat', 'swat', () => this.pressed.add('swat')),
         btn('ジャンプ', 'Jump', 'big jump', () => this.pressed.add('jump')),
       ),
@@ -81,7 +91,9 @@ export class TownInput {
 
   setRun(on: boolean) {
     this.runToggle = on;
-    this.runBtn.setAttribute('aria-pressed', String(on));
+    this.runChip.setAttribute('aria-pressed', String(on));
+    this.runChip.querySelector('span')!.textContent = on ? 'Run: on' : 'Run: off';
+    this.runBadge.hidden = !on;
   }
 
   showTray(open: boolean) {
@@ -95,16 +107,18 @@ export class TownInput {
   private down = (e: PointerEvent) => {
     if (!this.enabled) return;
     if (!this.tray.hidden) this.showTray(false);
-    const r = this.surface.getBoundingClientRect();
-    const leftSide = e.clientX - r.left < r.width * 0.45 && e.pointerType !== 'mouse';
-    if (leftSide && !this.joy) {
-      this.joy = { id: e.pointerId, x0: e.clientX, y0: e.clientY, t0: performance.now(), moved: false };
-      this.base.style.left = e.clientX - r.left + 'px';
-      this.base.style.top = e.clientY - r.top + 'px';
-      this.knob.style.transform = 'translate(-50%, -50%)';
+    // only touches on the joystick move the cat; everywhere else looks around
+    const jr = this.base.getBoundingClientRect();
+    const cx = jr.left + jr.width / 2, cy = jr.top + jr.height / 2;
+    const onStick = Math.hypot(e.clientX - cx, e.clientY - cy) < jr.width * 0.85;
+    if (onStick && !this.joy) {
+      this.joy = { id: e.pointerId, x0: cx, y0: cy, t0: performance.now(), moved: false };
+      this.base.classList.add('active');
+      this.moveH(e);
     } else {
       this.cam.set(e.pointerId, { x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY, t0: performance.now() });
       if (this.cam.size === 2) this.pinch0 = this.pinchDist();
+      this.looking = true;
     }
     e.preventDefault();
   };
@@ -119,7 +133,7 @@ export class TownInput {
       const R = 64;
       let dx = e.clientX - this.joy.x0, dy = e.clientY - this.joy.y0;
       const l = Math.hypot(dx, dy);
-      if (l > 8) { this.joy.moved = true; this.base.hidden = false; }
+      if (l > 8) this.joy.moved = true;
       if (l > R) { dx *= R / l; dy *= R / l; }
       this.knob.style.transform = `translate(calc(-50% + ${dx}px), calc(-50% + ${dy}px))`;
       // dead zone + soft response curve: small pushes give a slow, careful walk
@@ -152,15 +166,16 @@ export class TownInput {
     const now = performance.now();
     if (this.joy && e.pointerId === this.joy.id) {
       // a quick touch without dragging is a tap ("what is that?")
-      if (!this.joy.moved && now - this.joy.t0 < 300) this.taps.push({ x: e.clientX, y: e.clientY });
       this.joy = null;
-      this.base.hidden = true;
+      this.base.classList.remove('active');
+      this.knob.style.transform = 'translate(-50%, -50%)';
       this.move.x = this.move.y = 0;
     }
     const c = this.cam.get(e.pointerId);
     if (c) {
       if (this.cam.size === 1 && now - c.t0 < 300 && Math.hypot(e.clientX - c.x0, e.clientY - c.y0) < 10) this.taps.push({ x: e.clientX, y: e.clientY });
       this.cam.delete(e.pointerId);
+      if (!this.cam.size) { this.looking = false; this.lookEnded = now; }
     }
   };
 

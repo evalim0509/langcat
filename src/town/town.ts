@@ -3,7 +3,6 @@ import type { Animator, PoseName } from '../cat/animator';
 import type { CatRig } from '../cat/catRig';
 import { JA } from '../lang/ja';
 import type { LanguagePack, Word } from '../lang/types';
-import { meowSound } from '../ui/studio';
 import { humanMesh, HumanMesh } from './human';
 import { CatPose, TownInput } from './input';
 import { buildTown, TownLayout } from './layout';
@@ -11,7 +10,10 @@ import { CatInfo, Director } from './npcs';
 import { loadRapier, Physics } from './physics';
 import type { CharacterLike, PhysicsLike, PropBody } from './physicsApi';
 import { LitePhysics } from './physicsLite';
-import { chime, clink, flap, swoosh } from './sfx';
+import { chime, clink, flap, meow, swoosh } from './sfx';
+import { audio } from './audio';
+import { CUT } from './builder';
+import { CatGait, Gait } from './catGait';
 import { Speech } from './speech';
 import { skyMaterial, TimeOfDay, TOD } from './timeOfDay';
 import { TownUI } from './townUI';
@@ -20,8 +22,9 @@ import { WordBook } from './wordbook';
 /** World scale of the cat (the studio cat is ~1 unit tall). */
 export const TOWN_CAT_SCALE = 0.42;
 const G = 13.5;
-const WALK = 0.55; // m/s: an unhurried cat walk
-const RUN = 2.3;
+const WALK = 0.5; // m/s: an unhurried cat walk
+const TROT = 1.25;
+const RUN = 2.4; // gallop
 
 interface JumpTarget { land: THREE.Vector3; up: boolean }
 
@@ -58,9 +61,23 @@ export class Town {
   private swatT = -1;
   private swatDir = new THREE.Vector3();
   private idle = 0;
-  private cam = { yaw: 0.2, pitch: 0.24, dist: 2.1, lastDrag: -10, goal: null as number | null };
+  private cam = { yaw: 0.2, pitch: 0.42, dist: 2.7, lookYaw: 0, lookPitch: 0, lastDrag: -10 };
   private camPos = new THREE.Vector3();
+  private camVel = new THREE.Vector3();
   private camLook = new THREE.Vector3();
+  private camGroundY = 0;
+  private angVel = 0;
+  private runTime = 0;
+  private gait: CatGait | null = null;
+  private jumpPhase: { kind: 'crouch' | 'land'; t: number; dur: number } | null = null;
+  private prevPos = new THREE.Vector3();
+  private currPos = new THREE.Vector3();
+  private renderPos = new THREE.Vector3();
+  private happy = 0;
+  private startle = 0;
+  private vig = 0;
+  private landY = 0;
+  private lastSafe = new THREE.Vector3(-2.6, 0.2, 1.6);
   private cat: CatInfo = { pos: new THREE.Vector3(), speed: 0, surface: '', rolling: false, sitting: false, idleTime: 0, pose: '' };
   private zone = '';
   private signCool = new Map<number, number>();
@@ -156,6 +173,7 @@ export class Town {
 
   setTimeOfDay(t: TOD, instant = false) {
     this.tod.set(t, instant);
+    audio.setMood(t);
     if (this.director) this.director.timeOfDay = t;
     if (this.ui && this.ui.tod !== t) { this.ui.tod = t; this.ui.refresh(); }
     const w = this.word(t === 'day' ? 'hiru' : t === 'evening' ? 'yuugata' : 'yoru');
@@ -177,15 +195,29 @@ export class Town {
     this.char.teleport({ x: -2.6, y: this.radius + 0.03, z: 1.6 });
     this.vel.set(0, 0, 0);
     this.yaw = Math.PI - 0.35;
-    this.cam.yaw = -0.35;
-    this.cam.pitch = 0.24;
-    this.cam.dist = 2.1;
-    this.cam.goal = null;
+    this.cam.pitch = 0.42;
+    this.cam.dist = 2.7;
     this.camPos.set(0, 0, 0);
     this.hold = null;
     this.leap = null;
     anim.setPose('idle');
     anim.lookWeight = 1;
+    this.jumpPhase = null;
+    this.angVel = 0;
+    this.runTime = 0;
+    const p0 = this.char.position();
+    this.prevPos.set(p0.x, p0.y, p0.z); this.currPos.copy(this.prevPos); this.renderPos.copy(this.prevPos);
+    this.camGroundY = p0.y - this.radius;
+    this.cam.yaw = this.yaw + Math.PI;
+    this.cam.lookYaw = this.cam.lookPitch = 0;
+    if (!this.gait) {
+      this.gait = new CatGait(rig);
+      this.gait.onStep = (front) => audio.step(front, this.cat.surface);
+    }
+    this.gait.reset(this.camGroundY);
+    audio.unlock();
+    audio.setMood(this.tod.tod);
+    audio.start();
 
     this.speech = new Speech(this.root, this.camera, this.pack, this.cat.pos);
     this.ui = new TownUI(this.root, this.pack, this.book, this.speech, this.camera);
@@ -200,12 +232,17 @@ export class Town {
     else this.director.speech = this.speech;
     this.director.timeOfDay = this.tod.tod;
     this.director.onGoal = (id) => this.book.goal(id);
-    (this.director as any).onPet = () => { anim.play('purr'); };
+    (this.director as any).onPet = () => {
+      anim.play('purr');
+      this.happy = 1;
+      audio.purr(true);
+      setTimeout(() => audio.purr(false), 3200);
+    };
     this.input = new TownInput(this.canvas, this.root);
     this.zone = '';
     this.onResize();
     let seen = false;
-    try { seen = localStorage.getItem('langcat:townHelp2') === '1'; localStorage.setItem('langcat:townHelp2', '1'); } catch { /* ignore */ }
+    try { seen = localStorage.getItem('langcat:townHelp3') === '1'; localStorage.setItem('langcat:townHelp3', '1'); } catch { /* ignore */ }
     if (!seen) this.ui.help(matchMedia('(pointer: coarse)').matches);
   }
 
@@ -216,8 +253,10 @@ export class Town {
     this.speech?.clear();
     try { speechSynthesis.cancel(); } catch { /* ignore */ }
     if (this.rig) this.catScale.remove(this.rig.root);
-    if (this.anim) { this.anim.phaseRate = null; this.anim.turnRate = 0; }
+    if (this.anim) { this.anim.phaseRate = null; this.anim.turnRate = 0; this.anim.externalPhase = null; this.anim.mood = null; this.anim.gallop = 0; }
     this.renderer.toneMappingExposure = 1.05;
+    CUT.uCutOn.value = 0;
+    audio.stop();
   }
 
   onResize() {
@@ -235,6 +274,7 @@ export class Town {
     const anim = this.anim, inp = this.input;
     inp.poll();
     this.tod.update(dt);
+    audio.update(dt);
     this.sky.uniforms.uTime.value += dt;
     if (this.paused) {
       inp.consumeCam();
@@ -244,20 +284,18 @@ export class Town {
       return;
     }
 
-    // camera input (gentle)
+    // looking around: drag anywhere except the joystick
     const cd = inp.consumeCam();
     if (cd.x || cd.y) {
-      this.cam.yaw -= cd.x * 0.0036;
-      this.cam.pitch = THREE.MathUtils.clamp(this.cam.pitch + cd.y * 0.0026, -0.05, 1.1);
+      this.cam.lookYaw = THREE.MathUtils.clamp(this.cam.lookYaw - cd.x * 0.0035, -2.6, 2.6);
+      this.cam.lookPitch = THREE.MathUtils.clamp(this.cam.lookPitch + cd.y * 0.0025, -0.3, 0.55);
       this.cam.lastDrag = this.time;
-      this.cam.goal = null;
     }
-    if (cd.z) this.cam.dist = THREE.MathUtils.clamp(this.cam.dist * Math.exp(cd.z), 0.8, 4.5);
+    if (cd.z) this.cam.dist = THREE.MathUtils.clamp(this.cam.dist * Math.exp(cd.z), 1.2, 4.5);
 
-    // taps name things
     for (const tp of inp.taps.splice(0)) this.nameAt(tp.x, tp.y);
 
-    // poses held until the cat is asked to move
+    // poses, held until the cat is asked to move
     const mv = inp.move;
     const mag = Math.min(1, Math.hypot(mv.x, mv.y));
     if (inp.poseReq) {
@@ -265,73 +303,90 @@ export class Town {
       inp.poseReq = null;
       this.idle = 0;
     }
-    if (mag > 0.12 && this.hold) this.hold = null;
+    if (mag > 0.15 && this.hold) this.hold = null;
 
     // actions
-    if (inp.take('jump')) { this.jumpBuf = 0.15; this.hold = null; }
+    if (inp.take('jump') && this.grounded && !this.jumpPhase && !this.leap) {
+      this.hold = null;
+      this.jumpPhase = { kind: 'crouch', t: 0, dur: this.jumpTarget ? 0.17 : 0.1 };
+    }
     if (inp.take('meow')) {
       anim.play('meow');
-      meowSound();
+      meow();
       this.director.meow();
       const w = this.word('nyaa');
       if (w) this.ui.label(this.cat.pos.clone().add(new THREE.Vector3(0, 0.45 * this.kNow, 0)), w, 1400);
       this.idle = 0;
     }
-    if (inp.take('swat') && this.swatT < 0 && this.grounded) this.startSwat();
+    if (inp.take('swat') && this.swatT < 0 && this.grounded && !this.jumpPhase) this.startSwat();
     if (this.swatT >= 0) {
       this.swatT += dt;
       if (this.swatT > 0.2 && this.swatT - dt <= 0.2) this.doSwat();
       if (this.swatT > 0.5) this.swatT = -1;
     }
+    if (this.jumpPhase) {
+      this.jumpPhase.t += dt;
+      if (this.jumpPhase.t >= this.jumpPhase.dur) {
+        if (this.jumpPhase.kind === 'crouch') { this.jumpBuf = 0.2; }
+        this.jumpPhase = null;
+      }
+    }
 
-    // movement relative to the camera
-    const fwd = new THREE.Vector3(-Math.sin(this.cam.yaw), 0, -Math.cos(this.cam.yaw));
-    const right = new THREE.Vector3(Math.cos(this.cam.yaw), 0, -Math.sin(this.cam.yaw));
-    const wish = right.multiplyScalar(mv.x).add(fwd.multiplyScalar(mv.y));
-    if (wish.lengthSq() > 1e-6) wish.normalize();
-    const posing = !!this.hold;
-    const speed = posing || this.swatT >= 0 ? 0 : inp.run && mag > 0.3 ? RUN : WALK * Math.min(1, mag / 0.85);
+    // steering: up = forward, sides = turn gently, down = turn round slowly
+    const posing = !!this.hold || this.swatT >= 0 || this.jumpPhase?.kind === 'crouch';
+    const fwdIn = Math.max(0, mv.y);
+    let turnIn = mv.x;
+    if (mv.y < -0.35 && Math.abs(mv.x) < 0.4) turnIn = mv.x >= 0 ? 0.8 : -0.8;
+    const running = inp.run && fwdIn > 0.3 && !posing;
+    this.runTime = running ? this.runTime + dt : 0;
+    const speed = posing ? 0 : running ? (this.runTime < 1.0 ? TROT : RUN) : WALK * Math.min(1, fwdIn / 0.85);
+    const maxTurn = posing ? 0 : running ? 1.0 : fwdIn > 0.1 ? 1.5 : 1.3;
+    const wantTurn = -turnIn * maxTurn;
+    this.angVel += (wantTurn - this.angVel) * Math.min(1, dt * 5);
+    if (!this.leap && this.grounded) this.yaw += this.angVel * dt;
+    const wish = new THREE.Vector3(Math.sin(this.yaw), 0, Math.cos(this.yaw));
     if (mag > 0.05 || this.jumpBuf > 0) this.idle = 0;
     this.phys.update(dt, (h) => this.stepCat(h, wish, speed));
     this.jumpBuf -= dt;
+    const a = Math.min(1, this.phys.alpha);
+    this.renderPos.lerpVectors(this.prevPos, this.currPos, a);
 
-    // facing: turn smoothly toward where we're going
     const hv = Math.hypot(this.vel.x, this.vel.z);
-    if (hv > 0.05 && !posing && !this.leap) {
-      const target = Math.atan2(this.vel.x, this.vel.z);
-      let d = target - this.yaw;
-      while (d > Math.PI) d -= Math.PI * 2;
-      while (d < -Math.PI) d += Math.PI * 2;
-      const maxTurn = (hv > 1.2 ? 5.5 : 3.6) * dt;
-      const step = THREE.MathUtils.clamp(d * Math.min(1, dt * 7), -maxTurn, maxTurn);
-      this.yaw += step;
-      this.turnRate += (step / Math.max(dt, 1e-3) - this.turnRate) * Math.min(1, dt * 6);
-    } else this.turnRate *= 0.9;
+    this.turnRate = this.angVel;
 
-    // assists: where would a jump land, what would a swat hit
+    // assists
     this.probeT -= dt;
     if (this.probeT <= 0) {
       this.probeT = 0.08;
-      this.jumpTarget = this.grounded && !posing ? this.findJumpTarget() : null;
-      this.swatTarget = this.grounded && hv < 1.2 ? this.findSwatTarget() : null;
+      this.jumpTarget = this.grounded && !this.hold && !this.leap ? this.findJumpTarget() : null;
+      this.swatTarget = this.grounded && hv < 1.0 ? this.findSwatTarget() : null;
     }
     this.updateMarkers();
 
-    // animation
+    // body animation (legs are placed by the gait solver afterwards)
     this.idle += dt;
-    const pose: PoseName = !this.grounded ? 'air'
+    const gaitKind: Gait = hv > 1.9 ? 'gallop' : hv > 0.9 ? 'trot' : 'walk';
+    const stepping = this.grounded && !this.hold && !this.jumpPhase && !this.leap && (hv > 0.03 || Math.abs(this.angVel) > 0.25);
+    const pose: PoseName = !this.grounded || this.leap ? 'air'
+      : this.jumpPhase ? 'crouch'
       : this.hold === 'roll' ? 'roll'
       : this.hold ? (this.hold as PoseName)
-      : hv > 1.4 ? 'run'
-      : hv > 0.06 ? 'walk'
-      : this.idle > 30 ? 'loaf' : this.idle > 10 ? 'sit' : 'idle';
+      : hv > 0.9 ? 'run'
+      : stepping ? 'walk'
+      : this.idle > 30 ? 'loaf' : this.idle > 12 ? 'sit' : 'idle';
     anim.setPose(pose);
     if (pose === 'air') anim.vy = this.vel.y;
-    if (pose === 'run') anim.phaseRate = hv / (0.7 * this.kNow);
-    if (pose === 'walk') anim.phaseRate = Math.max(0.5, hv / (0.32 * this.kNow));
-    anim.turnRate = this.turnRate;
+    anim.gallop += ((gaitKind === 'gallop' ? 1 : 0) - anim.gallop) * Math.min(1, dt * 3);
+    anim.turnRate = this.angVel * 0.6;
     const talker = this.director.npcs.find((n) => n.model.talking > 0 && n.pos.distanceTo(this.cat.pos) < 4);
-    anim.lookTarget = talker ? talker.headWorld() : this.camera.position;
+    anim.lookTarget = talker ? talker.headWorld() : new THREE.Vector3(this.renderPos.x + Math.sin(this.yaw) * 3, this.renderPos.y + 0.15, this.renderPos.z + Math.cos(this.yaw) * 3);
+
+    // tail mood: up when happy, low walking alone, tucked when startled
+    this.happy = Math.max(0, this.happy - dt / 25);
+    this.startle = Math.max(0, this.startle - dt);
+    const friendly = this.director.npcs.some((n) => !n.busy && n.pos.distanceTo(this.cat.pos) < 2.5);
+    if (friendly) this.happy = Math.min(1, this.happy + dt * 0.08);
+    anim.mood = this.startle > 0 ? -1 : Math.min(1, 0.08 + this.happy * 0.95);
 
     this.syncCat();
     this.cat.speed = hv;
@@ -340,21 +395,32 @@ export class Town {
     this.cat.sitting = this.grounded && hv < 0.05 && (this.idle > 1.0 || this.hold === 'sit' || this.hold === 'loaf');
     this.cat.idleTime = this.hold ? Math.max(this.idle, 1.3) : this.idle;
 
+    const g = this.gait!;
+    g.update(dt, hv, this.vel, this.angVel, this.cat.pos.y, gaitKind, this.kNow * TOWN_CAT_SCALE / 0.363, stepping);
+    anim.externalPhase = g.weight > 0.02 ? g.phase : null;
     anim.update(dt, this.camera);
+    g.apply();
     this.rig.shared.uTime.value += dt;
     this.director.update(dt);
     this.world(dt);
     this.updateCamera(dt);
+    // gentle vignette while turning or moving fast (motion comfort)
+    const vt = Math.min(0.75, Math.abs(this.angVel) * 0.32 + (hv / RUN) * 0.45);
+    this.vig += (vt - this.vig) * Math.min(1, dt * 3);
+    this.ui.setVignette(this.vig);
+    audio.setPlace(this.zone);
     this.speech.update();
     this.ui.update();
   }
 
   private stepCat(h: number, wish: THREE.Vector3, speed: number) {
     const v = this.vel;
+    const p = this.char.position();
+    this.prevPos.set(p.x, p.y, p.z);
     if (this.leap) {
       this.leap.t += h;
     } else {
-      const accel = this.grounded ? 10 : 5;
+      const accel = this.grounded ? 7 : 3;
       v.x += (wish.x * speed - v.x) * Math.min(1, accel * h);
       v.z += (wish.z * speed - v.z) * Math.min(1, accel * h);
     }
@@ -368,18 +434,39 @@ export class Town {
     v.y = Math.max(v.y - G * h, -14);
     const res = this.char.move({ x: v.x * h, y: v.y * h, z: v.z * h });
     const m = res.m;
+    const r = this.radius;
+    let cy = p.y + m.y;
+    // safety net: never let the cat sink into the floor (the solver can slip on hard landings)
+    const gb = this.phys.groundBelow(p.x + m.x, cy + r * 0.6, p.z + m.z, r * 1.8, true, true);
+    if (gb && gb.y > cy - r + 0.012 && gb.y < cy + r * 0.5) {
+      cy = gb.y + r + 0.006;
+      this.char.teleport({ x: p.x + m.x, y: cy, z: p.z + m.z });
+      res.grounded = true;
+      if (v.y < 0) v.y = 0;
+    }
+    if (cy < -2.5) {
+      // fell out of the world somehow: back to the last safe spot
+      const s = this.lastSafe;
+      this.char.teleport({ x: s.x, y: s.y + 0.05, z: s.z });
+      v.set(0, 0, 0);
+      this.prevPos.copy(s); this.currPos.copy(s);
+      this.leap = null;
+      return;
+    }
+    this.currPos.set(p.x + m.x, cy, p.z + m.z);
     const was = this.grounded;
     this.grounded = res.grounded;
-    if (this.grounded && v.y < 0) v.y = -0.6;
+    if (this.grounded && !this.leap) this.lastSafe.copy(this.currPos);
+    if (this.grounded && v.y < 0) v.y = -0.15; // light press: snapping keeps it down, slopes stay climbable
     if (v.y > 0 && m.y < v.y * h * 0.4) v.y = 0;
     if (!this.leap) {
       if (Math.abs(m.x) < Math.abs(v.x * h) * 0.5) v.x *= 0.5;
       if (Math.abs(m.z) < Math.abs(v.z * h) * 0.5) v.z *= 0.5;
     }
-    for (const p of res.touched) this.touch(p);
+    for (const pr of res.touched) this.touch(pr);
     if (this.leap && ((this.grounded && this.leap.t > 0.12) || this.leap.t > this.leap.T + 0.6)) {
       this.leap = null;
-      v.x *= 0.2; v.z *= 0.2;
+      v.x *= 0.15; v.z *= 0.15;
     }
     if (!was && this.grounded) this.landed();
   }
@@ -389,18 +476,20 @@ export class Town {
     const v = this.vel;
     const t = this.jumpTarget;
     const c = this.char.position();
+    this.landY = c.y - this.radius;
     if (t) {
       const dx = t.land.x - c.x, dz = t.land.z - c.z;
-      const D = Math.hypot(dx, dz);
+      const D = Math.max(0.01, Math.hypot(dx, dz));
       const dy = t.land.y + this.radius - c.y;
-      const apex = Math.max(dy, 0) + 0.26;
+      const apex = Math.max(dy, 0) + 0.22;
       const vy = Math.sqrt(2 * G * apex);
       const T = vy / G + Math.sqrt((2 * Math.max(0.02, apex - dy)) / G);
       v.set((dx / D) * (D / T), vy, (dz / D) * (D / T));
       this.yaw = Math.atan2(dx, dz);
       this.leap = { t: 0, T };
+      this.landY = t.land.y;
     } else {
-      v.y = Math.sqrt(2 * G * 0.45);
+      v.y = Math.sqrt(2 * G * 0.35);
     }
     this.idle = 0;
   }
@@ -512,6 +601,10 @@ export class Town {
   }
 
   private landed() {
+    const fall = Math.max(0, this.landY - this.cat.pos.y);
+    this.jumpPhase = { kind: 'land', t: 0, dur: 0.16 };
+    audio.land(Math.max(0.2, fall + 0.3));
+    this.gait?.reset(this.char.position().y - this.radius);
     const t = this.char.position();
     const g = this.phys.groundBelow(t.x, t.y, t.z, 0.6, false, true);
     if (g && (g.tag === 'cafeCounter' || g.tag === 'konbiniCounter')) this.book.goal('counter');
@@ -520,7 +613,7 @@ export class Town {
   private syncCat() {
     const t = this.char.position();
     this.cat.pos.set(t.x, t.y - this.radius, t.z);
-    this.catHolder.position.copy(this.cat.pos);
+    this.catHolder.position.set(this.renderPos.x, this.renderPos.y - this.radius, this.renderPos.z);
     this.catHolder.rotation.y = this.yaw;
     const g = this.phys.groundBelow(t.x, t.y, t.z, this.radius + 0.12, false, true);
     this.cat.surface = g?.tag ?? '';
@@ -615,6 +708,7 @@ export class Town {
         p.settledFall = true;
         p.restY = tr.y;
         clink(p.kind);
+        if (Math.hypot(tr.x - cat.x, tr.z - cat.z) < 2.5) this.startle = 2.2;
         const w = this.word(p.kind);
         if (w) {
           const reacted = this.director.knocked(w);
@@ -641,8 +735,6 @@ export class Town {
       if (pl && first) this.ui.place(pl);
       const wid = z === 'cafe' ? 'kafe' : z === 'konbini' ? 'konbini' : z === 'park' ? 'kouen' : '';
       if (wid) this.book.hear([wid]);
-      // stepping inside: turn the camera to look into the room
-      if ((z === 'cafe' || z === 'konbini') && this.time - this.cam.lastDrag > 1.5) this.cam.goal = 0;
     }
     this.layout.signs.forEach((s, i) => {
       if (Math.hypot(cat.x - s.x, cat.z - s.z) > 2.0) return;
@@ -712,51 +804,45 @@ export class Town {
     }
   }
 
-  // ---- camera: follows calmly, avoids walls, turns toward whoever is talking ----
-  private clearance(target: THREE.Vector3, yaw: number, pitch: number, dist: number) {
-    const off = new THREE.Vector3(Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), Math.cos(yaw) * Math.cos(pitch));
-    return this.phys.rayStatic(target, target.clone().addScaledVector(off, dist));
-  }
-
+  // ---- camera: behind the cat, rock steady -------------------------------------
   private updateCamera(dt: number) {
     const k = this.kNow;
     const c = this.cam;
-    const target = this.cat.pos.clone().add(new THREE.Vector3(0, 0.22 * k, 0));
-    const autonomous = this.time - c.lastDrag > 2.5;
-    if (autonomous) {
-      // frame a conversation happening close by
-      const talker = this.director.npcs.find((n) => n.model.talking > 0 && n.pos.distanceTo(this.cat.pos) < 6);
-      if (talker) {
-        const want = Math.atan2(this.cat.pos.x - talker.pos.x, this.cat.pos.z - talker.pos.z);
-        if (this.clearance(target, want, c.pitch, c.dist) > c.dist * 0.7) c.goal = want;
-      }
-      // never sit staring at a wall: swing round to the most open side
-      if (this.clearance(target, c.yaw, c.pitch, c.dist) < c.dist * 0.6) {
-        let bestYaw = c.yaw, bestClear = 0;
-        for (const off of [0.4, -0.4, 0.8, -0.8, 1.2, -1.2, 1.6, -1.6, 2.2, -2.2, Math.PI]) {
-          const cl = this.clearance(target, c.yaw + off, c.pitch, c.dist) - Math.abs(off) * 0.08;
-          if (cl > bestClear) { bestClear = cl; bestYaw = c.yaw + off; }
-        }
-        c.goal = bestYaw;
-      }
-      if (c.goal !== null) {
-        let d = c.goal - c.yaw;
-        while (d > Math.PI) d -= Math.PI * 2;
-        while (d < -Math.PI) d += Math.PI * 2;
-        c.yaw += THREE.MathUtils.clamp(d, -0.9 * dt, 0.9 * dt);
-        if (Math.abs(d) < 0.02) c.goal = null;
-      }
+    // look-around offsets glide back a moment after the finger lifts
+    if (!this.input.looking && performance.now() - this.input.lookEnded > 1000 && this.time - c.lastDrag > 1.0) {
+      const back = 1 - Math.pow(0.12, dt);
+      c.lookYaw += (0 - c.lookYaw) * back;
+      c.lookPitch += (0 - c.lookPitch) * back;
     }
-    const off = new THREE.Vector3(Math.sin(c.yaw) * Math.cos(c.pitch), Math.sin(c.pitch), Math.cos(c.yaw) * Math.cos(c.pitch));
-    const clear = this.phys.rayStatic(target, target.clone().addScaledVector(off, c.dist));
-    const dist = Math.max(0.32, Math.min(c.dist, clear - 0.22));
-    const want = target.clone().addScaledVector(off, dist);
-    if (this.camPos.lengthSq() === 0) { this.camPos.copy(want); this.camLook.copy(target); }
-    this.camPos.lerp(want, 1 - Math.pow(0.004, dt));
-    if (dist < c.dist - 0.01 && this.camPos.distanceTo(target) > dist) this.camPos.copy(want);
-    this.camLook.lerp(target, 1 - Math.pow(0.002, dt));
+    // follow the cat's heading, only as fast as the cat turns (never spins by itself)
+    let d = this.yaw + Math.PI - c.yaw;
+    while (d > Math.PI) d -= Math.PI * 2;
+    while (d < -Math.PI) d += Math.PI * 2;
+    // ...and never faster than a gentle 1.5 rad/s, even when the cat snaps round to leap
+    c.yaw += THREE.MathUtils.clamp(d * (1 - Math.pow(0.02, dt)), -1.5 * dt, 1.5 * dt);
+    const yaw = c.yaw + c.lookYaw;
+    const pitch = THREE.MathUtils.clamp(c.pitch + c.lookPitch, 0.12, 1.0);
+    // height follows the ground the cat stands on, not every bounce or jump arc
+    const groundNow = this.leap ? this.landY : this.renderPos.y - this.radius;
+    this.camGroundY += (groundNow - this.camGroundY) * (1 - Math.pow(this.leap ? 0.25 : 0.06, dt));
+    const target = new THREE.Vector3(this.renderPos.x, this.camGroundY + 0.24 * k, this.renderPos.z);
+    const off = new THREE.Vector3(Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), Math.cos(yaw) * Math.cos(pitch));
+    const want = target.clone().addScaledVector(off, c.dist);
+    if (this.camPos.lengthSq() === 0) { this.camPos.copy(want); this.camLook.copy(target); this.camVel.set(0, 0, 0); }
+    // critically damped follow: smooth, no jitter, no overshoot
+    const w = 7;
+    const diff = this.camPos.clone().sub(want);
+    const acc = diff.multiplyScalar(-w * w).addScaledVector(this.camVel, -2 * w);
+    this.camVel.addScaledVector(acc, dt);
+    this.camPos.addScaledVector(this.camVel, dt);
+    this.camLook.lerp(target, 1 - Math.pow(0.0015, dt));
     this.camera.position.copy(this.camPos);
-    this.camera.lookAt(this.camLook.x, this.camLook.y + 0.05, this.camLook.z);
+    this.camera.lookAt(this.camLook.x, this.camLook.y + 0.06, this.camLook.z);
+    // anything between the camera and the cat turns see-through
+    CUT.uCutOn.value = 1;
+    CUT.uCutCam.value.copy(this.camera.position);
+    CUT.uCutCat.value.set(this.renderPos.x, this.renderPos.y + 0.05, this.renderPos.z);
+    CUT.uCutFloor.value = this.renderPos.y - this.radius + 0.04;
   }
 
   render(renderer: THREE.WebGLRenderer) {

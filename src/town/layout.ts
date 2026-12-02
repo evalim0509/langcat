@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { Builder, canvasTex, envRamp, FONT, noiseTex, signTex, tiledPlane, toon } from './builder';
+import { Builder, canvasTex, envRamp, FONT, noiseTex, signTex, tiledPlane, toon, withCutout } from './builder';
 import type { PhysicsLike as Physics, PropBody } from './physicsApi';
 
 // Ground levels (metres): road 0, sidewalks / floors / park 0.12
@@ -272,7 +272,7 @@ function cafe(b: Builder, phys: Physics, out: TownLayout) {
   b.plane(2.2, 1.1, toon('#ffffff', { map: menu }), new THREE.Vector3(-9.9, S + 2.45, -13.77));
   nm(out, -11, S + 1.9, -13.8, -8.8, S + 3.0, -13.7, 'menyu');
   // pendant lamps
-  const shade = new THREE.MeshToonMaterial({ color: '#f2c46d', emissive: '#6b4a10' });
+  const shade = withCutout(new THREE.MeshToonMaterial({ color: '#f2c46d', emissive: '#6b4a10' }));
   for (const x of [-13, -10, -7]) {
     b.cyl(x, S + 2.75, -9, 0.006, 0.006, 0.5, toon('#333333'), { cast: false });
     b.cyl(x, S + 2.45, -9, 0.08, 0.22, 0.18, shade, { seg: 32, cast: false });
@@ -472,9 +472,9 @@ function konbini(b: Builder, phys: Physics, out: TownLayout) {
     ctx.fillStyle = C.orange; ctx.fillRect(0, 0, w, h * 0.3);
     ctx.fillStyle = C.green; ctx.fillRect(0, h * 0.72, w, h * 0.28);
   });
-  const bandM = new THREE.MeshToonMaterial({ color: '#ffffff', map: band, gradientMap: envRamp() });
+  const bandM = withCutout(new THREE.MeshToonMaterial({ color: '#ffffff', map: band, gradientMap: envRamp() }));
   b.plane(x1 - x0 + 0.1, 0.75, bandM, new THREE.Vector3((x0 + x1) / 2, S + 2.65, z1 + 0.03));
-  const signM = new THREE.MeshToonMaterial({ color: '#ffffff', map: signTex('まねきマート', '24じかん · OPEN 24h', '#ffffff', '#2b6a47', 1024, 180), gradientMap: envRamp() });
+  const signM = withCutout(new THREE.MeshToonMaterial({ color: '#ffffff', map: signTex('まねきマート', '24じかん · OPEN 24h', '#ffffff', '#2b6a47', 1024, 180), gradientMap: envRamp() }));
   b.plane(3.6, 0.62, signM, new THREE.Vector3(7.6, S + 2.65, z1 + 0.05));
   bandM.emissiveMap = band; signM.emissiveMap = signM.map;
   out.glow.push({ mat: bandM, color: new THREE.Color('#ffffff'), k: 0.7 }, { mat: signM, color: new THREE.Color('#ffffff'), k: 0.85 });
@@ -585,7 +585,7 @@ function alley(b: Builder, phys: Physics, out: TownLayout) {
     ctx.fillStyle = '#2b2b2b'; ctx.fillRect(40, h * 0.78, w - 80, 46);
   });
   b.box(-3.4, S + 0.9, -6.25, 1.0, 1.8, 0.75, toon('#e8473e'), { collide: 'vending' });
-  const vmM = new THREE.MeshToonMaterial({ color: '#ffffff', map: vm, emissiveMap: vm, gradientMap: envRamp() });
+  const vmM = withCutout(new THREE.MeshToonMaterial({ color: '#ffffff', map: vm, emissiveMap: vm, gradientMap: envRamp() }));
   b.plane(0.92, 1.66, vmM, new THREE.Vector3(-3.4, S + 0.92, -5.86));
   out.glow.push({ mat: vmM, color: new THREE.Color('#ffffff'), k: 0.8 });
   nm(out, -3.9, S, -6.62, -2.9, S + 1.8, -5.85, 'jidouhanbaiki');
@@ -921,7 +921,7 @@ function surroundings(b: Builder, phys: Physics, out: TownLayout) {
   const S = SIDEWALK;
   const cols = ['#f2e3d0', '#e7efe9', '#f5d9c8', '#e8e0ef', '#f4ead2', '#dde8f0'];
   const roofs = [C.roof, C.roof2, '#6f8f6a', '#8a7a6a'];
-  const winMat = new THREE.MeshToonMaterial({ color: '#a9cfe3', gradientMap: envRamp() });
+  const winMat = withCutout(new THREE.MeshToonMaterial({ color: '#a9cfe3', gradientMap: envRamp() }));
   out.glow.push({ mat: winMat, color: new THREE.Color('#ffc978'), k: 0.85 });
   let k = 0;
   const house = (x: number, z: number, w: number, d: number, h: number) => {

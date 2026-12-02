@@ -46,6 +46,8 @@ export type PropShape = { box?: [number, number, number]; cyl?: [number, number]
 
 export interface PhysicsLike {
   readonly kind: 'rapier' | 'lite';
+  /** fraction of a physics step left over after update() (for smooth interpolation) */
+  readonly alpha: number;
   props: PropBody[];
   tags: Map<number, string>;
   box(cx: number, cy: number, cz: number, hx: number, hy: number, hz: number, tag?: string, yaw?: number, rot?: THREE.Quaternion): void;
